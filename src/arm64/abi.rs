@@ -85,6 +85,7 @@ const fn error_code(e: BusError) -> u64 {
         BusError::BadAccess => 2,
         BusError::Protected => 3,
         BusError::Retry => 4,
+        _ => panic!("every variant of this enum is matched above"),
     }
 }
 
@@ -590,13 +591,13 @@ unsafe extern "C" fn flush_thunk<H: IrHost + FastMem>(raw: *mut c_void, lo: u64,
             // `plan` summarises no range holding a `charge(0)`, so a charge
             // followed the last boundary exactly when ticks did.
             c.committed = u64::from(after != 0);
-            host_of::<H>(c).stretch(&Stretch {
-                before: u64::from(before),
-                prev: earlier,
-                last: mark,
-                after: u64::from(after),
-                count: u64::from(count),
-            });
+            host_of::<H>(c).stretch(&Stretch::new(
+                u64::from(before),
+                earlier,
+                mark,
+                u64::from(after),
+                u64::from(count),
+            ));
             return 0;
         }
         replay::<H>(raw, lo, hi)
@@ -857,13 +858,13 @@ fn hand_over<H: IrHost + FastMem>(c: &mut Ctx, block: &Block, all: &[Event], lo:
     // the whole call and borrowed by nothing else while a thunk runs.
     let host = unsafe { host_of::<H>(c) };
     for _ in 0..owed {
-        host.stretch(&Stretch {
-            before: u64::from(before),
-            prev: earlier,
-            last: mark,
-            after: u64::from(after),
-            count: u64::from(count),
-        });
+        host.stretch(&Stretch::new(
+            u64::from(before),
+            earlier,
+            mark,
+            u64::from(after),
+            u64::from(count),
+        ));
     }
 }
 
