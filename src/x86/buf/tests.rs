@@ -10,7 +10,7 @@ fn a_buffer_maps_writes_and_executes() {
     // signature that dereferences nothing and returns its first argument.
     let f = unsafe { buf.entry(at) }.expect("mprotect");
     // SAFETY: as above; the stub does not dereference its argument.
-    let got = unsafe { f(0x1234 as *mut core::ffi::c_void) };
+    let got = unsafe { f(0x1234 as *mut ::core::ffi::c_void) };
     assert_eq!(got, 0x1234);
 }
 
@@ -71,7 +71,7 @@ fn a_push_past_the_open_window_moves_it_rather_than_writing_outside_it() {
     // SAFETY: reading back bytes this buffer owns, inside `used`, through
     // a shared slice of the mapping — which is `PROT_READ` in either
     // state, so the read is valid whatever the window is doing.
-    let seen = unsafe { core::slice::from_raw_parts(buf.addr as *const u8, buf.used as usize) };
+    let seen = unsafe { ::core::slice::from_raw_parts(buf.addr as *const u8, buf.used as usize) };
     assert_eq!(seen[0], 0xcc, "the first push survived the window move");
     assert!(
         seen[1..].iter().all(|b| *b == 0x90),

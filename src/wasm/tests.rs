@@ -870,7 +870,7 @@ fn a_block_that_falls_off_its_end_is_an_error_and_not_a_trap() {
 // test that passes against it is a test of the routing, and `web/check.mjs`
 // is what puts a real engine behind the same seam.
 
-use core::sync::atomic::{AtomicU64, Ordering};
+use ::core::sync::atomic::{AtomicU64, Ordering};
 
 use super::embed::{self, Embedder, REFUSED};
 

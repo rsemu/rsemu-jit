@@ -5,57 +5,69 @@ fn the_context_layout_a_code_generator_bakes_in_is_the_one_rust_built() {
     // Generated code reaches every one of these with an immediate
     // displacement it cannot re-derive. Adding a field or reordering two
     // would silently point an `LDR` at the wrong one.
-    assert_eq!(core::mem::offset_of!(Ctx, temps) as u64, off::TEMPS);
-    assert_eq!(core::mem::offset_of!(Ctx, vt) as u64, off::VT);
-    assert_eq!(core::mem::offset_of!(Ctx, tlb_base) as u64, off::TLB_BASE);
-    assert_eq!(core::mem::offset_of!(Ctx, tlb_mask) as u64, off::TLB_MASK);
-    assert_eq!(core::mem::offset_of!(Ctx, tag_bits) as u64, off::TAG_BITS);
-    assert_eq!(core::mem::offset_of!(Ctx, out_pc) as u64, off::OUT_PC);
-    assert_eq!(core::mem::offset_of!(Ctx, fault_at) as u64, off::FAULT_AT);
+    assert_eq!(::core::mem::offset_of!(Ctx, temps) as u64, off::TEMPS);
+    assert_eq!(::core::mem::offset_of!(Ctx, vt) as u64, off::VT);
+    assert_eq!(::core::mem::offset_of!(Ctx, tlb_base) as u64, off::TLB_BASE);
+    assert_eq!(::core::mem::offset_of!(Ctx, tlb_mask) as u64, off::TLB_MASK);
+    assert_eq!(::core::mem::offset_of!(Ctx, tag_bits) as u64, off::TAG_BITS);
+    assert_eq!(::core::mem::offset_of!(Ctx, out_pc) as u64, off::OUT_PC);
+    assert_eq!(::core::mem::offset_of!(Ctx, fault_at) as u64, off::FAULT_AT);
     assert_eq!(
-        core::mem::offset_of!(Ctx, fault_error) as u64,
+        ::core::mem::offset_of!(Ctx, fault_error) as u64,
         off::FAULT_ERROR
     );
-    assert_eq!(core::mem::offset_of!(Ctx, committed) as u64, off::COMMITTED);
-    assert_eq!(core::mem::offset_of!(Ctx, fast_hits) as u64, off::FAST_HITS);
-    assert_eq!(core::mem::offset_of!(Ctx, st_base) as u64, off::ST_BASE);
-    assert_eq!(core::mem::offset_of!(Ctx, st_mask) as u64, off::ST_MASK);
-    assert_eq!(core::mem::offset_of!(Ctx, st_tag) as u64, off::ST_TAG);
     assert_eq!(
-        core::mem::offset_of!(Ctx, fast_writes) as u64,
+        ::core::mem::offset_of!(Ctx, committed) as u64,
+        off::COMMITTED
+    );
+    assert_eq!(
+        ::core::mem::offset_of!(Ctx, fast_hits) as u64,
+        off::FAST_HITS
+    );
+    assert_eq!(::core::mem::offset_of!(Ctx, st_base) as u64, off::ST_BASE);
+    assert_eq!(::core::mem::offset_of!(Ctx, st_mask) as u64, off::ST_MASK);
+    assert_eq!(::core::mem::offset_of!(Ctx, st_tag) as u64, off::ST_TAG);
+    assert_eq!(
+        ::core::mem::offset_of!(Ctx, fast_writes) as u64,
         off::FAST_WRITES
     );
-    assert!(core::mem::offset_of!(Ctx, events) > off::FAST_WRITES as usize);
+    assert!(::core::mem::offset_of!(Ctx, events) > off::FAST_WRITES as usize);
     // The direct link's two, which generated code reaches with a scaled
     // immediate exactly as it reaches the rest.
-    assert_eq!(core::mem::offset_of!(Ctx, chain) as u64, off::CHAIN);
+    assert_eq!(::core::mem::offset_of!(Ctx, chain) as u64, off::CHAIN);
     assert_eq!(
-        core::mem::offset_of!(Ctx, out_status) as u64,
+        ::core::mem::offset_of!(Ctx, out_status) as u64,
         off::OUT_STATUS
     );
-    assert_eq!(core::mem::offset_of!(Ctx, published) as u64, off::PUBLISHED);
     assert_eq!(
-        core::mem::offset_of!(Ctx, blocks_run) as u64,
+        ::core::mem::offset_of!(Ctx, published) as u64,
+        off::PUBLISHED
+    );
+    assert_eq!(
+        ::core::mem::offset_of!(Ctx, blocks_run) as u64,
         off::BLOCKS_RUN
     );
-    assert_eq!(core::mem::offset_of!(Ctx, slots) as u64, off::SLOTS);
+    assert_eq!(::core::mem::offset_of!(Ctx, slots) as u64, off::SLOTS);
     assert_eq!(
-        core::mem::offset_of!(Ctx, helper_args) as u64,
+        ::core::mem::offset_of!(Ctx, helper_args) as u64,
         off::HELPER_ARGS
     );
     assert_eq!(
-        core::mem::offset_of!(Ctx, helper_out) as u64,
+        ::core::mem::offset_of!(Ctx, helper_out) as u64,
         off::HELPER_OUT
     );
-    assert_eq!(core::mem::offset_of!(Ctx, link_room) as u64, off::LINK_ROOM);
     assert_eq!(
-        core::mem::offset_of!(Ctx, link_budget) as u64,
+        ::core::mem::offset_of!(Ctx, link_room) as u64,
+        off::LINK_ROOM
+    );
+    assert_eq!(
+        ::core::mem::offset_of!(Ctx, link_budget) as u64,
         off::LINK_BUDGET
     );
-    assert_eq!(core::mem::offset_of!(Ctx, owed) as u64, off::OWED);
-    assert_eq!(core::mem::offset_of!(Ctx, linked) as u64, off::LINKED);
+    assert_eq!(::core::mem::offset_of!(Ctx, owed) as u64, off::OWED);
+    assert_eq!(::core::mem::offset_of!(Ctx, linked) as u64, off::LINKED);
     assert_eq!(
-        core::mem::offset_of!(Ctx, linked_insns) as u64,
+        ::core::mem::offset_of!(Ctx, linked_insns) as u64,
         off::LINKED_INSNS
     );
 }
@@ -104,22 +116,25 @@ fn every_context_offset_is_reachable_by_one_scaled_load() {
 
 #[test]
 fn the_thunk_table_layout_is_the_one_generated_code_indexes() {
-    assert_eq!(core::mem::offset_of!(Vtable, flush) as u64, vt::FLUSH);
-    assert_eq!(core::mem::offset_of!(Vtable, get_slot) as u64, vt::GET_SLOT);
-    assert_eq!(core::mem::offset_of!(Vtable, load) as u64, vt::LOAD);
-    assert_eq!(core::mem::offset_of!(Vtable, store) as u64, vt::STORE);
+    assert_eq!(::core::mem::offset_of!(Vtable, flush) as u64, vt::FLUSH);
     assert_eq!(
-        core::mem::offset_of!(Vtable, fast_tick) as u64,
+        ::core::mem::offset_of!(Vtable, get_slot) as u64,
+        vt::GET_SLOT
+    );
+    assert_eq!(::core::mem::offset_of!(Vtable, load) as u64, vt::LOAD);
+    assert_eq!(::core::mem::offset_of!(Vtable, store) as u64, vt::STORE);
+    assert_eq!(
+        ::core::mem::offset_of!(Vtable, fast_tick) as u64,
         vt::FAST_TICK
     );
     assert_eq!(
-        core::mem::offset_of!(Vtable, fast_store) as u64,
+        ::core::mem::offset_of!(Vtable, fast_store) as u64,
         vt::FAST_STORE
     );
-    assert_eq!(core::mem::offset_of!(Vtable, helper) as u64, vt::HELPER);
-    assert_eq!(core::mem::offset_of!(Vtable, link) as u64, vt::LINK);
+    assert_eq!(::core::mem::offset_of!(Vtable, helper) as u64, vt::HELPER);
+    assert_eq!(::core::mem::offset_of!(Vtable, link) as u64, vt::LINK);
     assert_eq!(
-        core::mem::offset_of!(Vtable, hand_over) as u64,
+        ::core::mem::offset_of!(Vtable, hand_over) as u64,
         vt::HAND_OVER
     );
 }
@@ -190,33 +205,36 @@ fn the_two_backends_agree_about_where_every_context_field_lives() {
     }
     assert_eq!(HELPER_ARGS, crate::jit::x86::rt::HELPER_ARGS);
     assert_eq!(
-        core::mem::offset_of!(Ctx, helper_args) as i32,
+        ::core::mem::offset_of!(Ctx, helper_args) as i32,
         x86::HELPER_ARGS
     );
     assert_eq!(
-        core::mem::offset_of!(Ctx, helper_out) as i32,
+        ::core::mem::offset_of!(Ctx, helper_out) as i32,
         x86::HELPER_OUT
     );
     assert_eq!(
-        core::mem::offset_of!(Ctx, helper_error),
-        core::mem::offset_of!(crate::jit::x86::rt::Ctx, helper_error)
+        ::core::mem::offset_of!(Ctx, helper_error),
+        ::core::mem::offset_of!(crate::jit::x86::rt::Ctx, helper_error)
     );
-    assert_eq!(core::mem::offset_of!(Ctx, link_room) as i32, x86::LINK_ROOM);
     assert_eq!(
-        core::mem::offset_of!(Ctx, linked_insns) as i32,
+        ::core::mem::offset_of!(Ctx, link_room) as i32,
+        x86::LINK_ROOM
+    );
+    assert_eq!(
+        ::core::mem::offset_of!(Ctx, linked_insns) as i32,
         x86::LINKED_INSNS
     );
     assert_eq!(
-        core::mem::offset_of!(Ctx, resume),
-        core::mem::offset_of!(crate::jit::x86::rt::Ctx, resume)
+        ::core::mem::offset_of!(Ctx, resume),
+        ::core::mem::offset_of!(crate::jit::x86::rt::Ctx, resume)
     );
     assert_eq!(
-        core::mem::offset_of!(Ctx, fast_loaded),
-        core::mem::offset_of!(crate::jit::x86::rt::Ctx, fast_loaded)
+        ::core::mem::offset_of!(Ctx, fast_loaded),
+        ::core::mem::offset_of!(crate::jit::x86::rt::Ctx, fast_loaded)
     );
     assert_eq!(
-        core::mem::size_of::<Ctx>(),
-        core::mem::size_of::<crate::jit::x86::rt::Ctx>(),
+        ::core::mem::size_of::<Ctx>(),
+        ::core::mem::size_of::<crate::jit::x86::rt::Ctx>(),
         "one context, two declarations"
     );
 }
@@ -338,11 +356,11 @@ fn a_range_taken_whole_leaves_what_walking_it_leaves() {
         };
         let vt = Vtable::of::<Standing>();
         let mut ctx = Ctx {
-            temps: core::ptr::null_mut(),
+            temps: ::core::ptr::null_mut(),
             vt: &raw const vt,
-            host: core::ptr::from_mut(&mut host).cast::<c_void>(),
+            host: ::core::ptr::from_mut(&mut host).cast::<c_void>(),
             block: &raw const block,
-            tlb_base: core::ptr::null(),
+            tlb_base: ::core::ptr::null(),
             tlb_mask: 0,
             tag_bits: 0,
             out_pc: 0,
@@ -356,20 +374,20 @@ fn a_range_taken_whole_leaves_what_walking_it_leaves() {
             committed: 0,
             published: 1,
             fast_hits: 0,
-            st_base: core::ptr::null(),
+            st_base: ::core::ptr::null(),
             st_mask: 0,
             st_tag: 0,
             fast_writes: 0,
             events: events.as_ptr(),
             event_count: events.len() as u64,
             chain: 0,
-            chain_ctl: core::ptr::null_mut(),
+            chain_ctl: ::core::ptr::null_mut(),
             out_status: 0,
             blocks_run: 0,
-            slots: core::ptr::null(),
+            slots: ::core::ptr::null(),
             helper_args: [0; HELPER_ARGS],
             helper_out: [0; 2],
-            helper_error: core::ptr::null_mut(),
+            helper_error: ::core::ptr::null_mut(),
             link_room: 0,
             link_budget: 0,
             owed: 0,
@@ -386,7 +404,7 @@ fn a_range_taken_whole_leaves_what_walking_it_leaves() {
             // what `flush_thunk` asks of `Engine::run`.
             let spent = unsafe {
                 (vt.flush)(
-                    core::ptr::from_mut(&mut ctx).cast::<c_void>(),
+                    ::core::ptr::from_mut(&mut ctx).cast::<c_void>(),
                     lo as u64,
                     hi as u64,
                 )

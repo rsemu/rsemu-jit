@@ -194,8 +194,8 @@ pub enum Refusal {
     CodeBufferFull,
 }
 
-impl core::fmt::Display for Refusal {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+impl ::core::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         match self {
             Refusal::Op(op) => write!(f, "no lowering for `{op}`"),
             Refusal::Type(ty) => write!(f, "no host register holds an `{ty}`"),
@@ -989,7 +989,7 @@ impl<'a> Compiler<'a> {
             self.inst(at, inst)?;
         }
         self.epilogue();
-        for (fixup, target) in core::mem::take(&mut self.branches) {
+        for (fixup, target) in ::core::mem::take(&mut self.branches) {
             let at = self.starts[target];
             self.asm.bind_to(fixup, at);
         }
@@ -1039,12 +1039,12 @@ impl<'a> Compiler<'a> {
         // per block rather than one per flush, and it falls straight through
         // into the epilogue below. Emitted only where something jumps here.
         if !self.spent.is_empty() {
-            for f in core::mem::take(&mut self.spent) {
+            for f in ::core::mem::take(&mut self.spent) {
                 self.asm.bind(f);
             }
             self.asm.mov_imm(Reg::X0, status::SPENT);
         }
-        for f in core::mem::take(&mut self.exits) {
+        for f in ::core::mem::take(&mut self.exits) {
             self.asm.bind(f);
         }
         self.chain_pad();
@@ -2193,7 +2193,7 @@ impl<'a> Compiler<'a> {
             .get(self.next_mem)
             .ok_or(Refusal::Shape("a memory op with no descriptor"))?;
         self.next_mem += 1;
-        Ok(core::ptr::from_ref(mem) as u64)
+        Ok(::core::ptr::from_ref(mem) as u64)
     }
 
     /// Whether the inlined TLB probe is a correct answer for this access.

@@ -154,7 +154,7 @@ unsafe fn syscall6(n: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64)
     // zone. Whether the *arguments* are meaningful for `n` is the caller's
     // obligation, stated above.
     unsafe {
-        core::arch::asm!(
+        ::core::arch::asm!(
             "svc #0",
             inlateout("x8") n => _,
             inlateout("x0") a1 => ret,
@@ -209,7 +209,7 @@ impl Ctr {
         // emulates the read rather than delivering a fault, so this cannot
         // fail on the one platform this file is compiled for.
         unsafe {
-            core::arch::asm!("mrs {0}, ctr_el0", out(reg) raw, options(nomem, nostack, preserves_flags));
+            ::core::arch::asm!("mrs {0}, ctr_el0", out(reg) raw, options(nomem, nostack, preserves_flags));
         }
         // DDI 0487, *CTR_EL0*: `IminLine` is bits [3:0] and `DminLine` bits
         // [19:16], each the log2 of the line size in **words** — so the byte
@@ -390,7 +390,11 @@ impl CodeBuf {
         // and the mapping is private and anonymous so the two cannot overlap.
         // `u8` needs no alignment.
         unsafe {
-            core::ptr::copy_nonoverlapping(code.as_ptr(), (self.addr + at) as *mut u8, code.len());
+            ::core::ptr::copy_nonoverlapping(
+                code.as_ptr(),
+                (self.addr + at) as *mut u8,
+                code.len(),
+            );
         }
         self.used += len;
         // Remember what has to reach the instruction stream. Merged rather
@@ -431,7 +435,7 @@ impl CodeBuf {
         // than whatever was in the instruction cache before. That the bytes
         // there are a function of this signature is the caller's obligation,
         // restated in this function's own `# Safety` section.
-        Some(unsafe { core::mem::transmute::<u64, Entry>(addr) })
+        Some(unsafe { ::core::mem::transmute::<u64, Entry>(addr) })
     }
 
     /// Make `[lo, hi)` writable, sealing whatever window was open before.
@@ -504,7 +508,7 @@ impl CodeBuf {
                 // accessible from EL0 with `SCTLR_EL1.UCI` set, which Linux
                 // sets, and is trapped and emulated where it is not.
                 unsafe {
-                    core::arch::asm!("dc cvau, {0}", in(reg) at, options(nostack, preserves_flags));
+                    ::core::arch::asm!("dc cvau, {0}", in(reg) at, options(nostack, preserves_flags));
                 }
                 at += self.ctr.dline;
             }
@@ -513,16 +517,16 @@ impl CodeBuf {
         // range, on the same argument, with the same accessibility. `DSB ISH`
         // and `ISB` take no operand and touch no memory.
         unsafe {
-            core::arch::asm!("dsb ish", options(nostack, preserves_flags));
+            ::core::arch::asm!("dsb ish", options(nostack, preserves_flags));
             if !self.ctr.dic {
                 let mut at = start & !(self.ctr.iline - 1);
                 while at < end {
-                    core::arch::asm!("ic ivau, {0}", in(reg) at, options(nostack, preserves_flags));
+                    ::core::arch::asm!("ic ivau, {0}", in(reg) at, options(nostack, preserves_flags));
                     at += self.ctr.iline;
                 }
-                core::arch::asm!("dsb ish", options(nostack, preserves_flags));
+                ::core::arch::asm!("dsb ish", options(nostack, preserves_flags));
             }
-            core::arch::asm!("isb", options(nostack, preserves_flags));
+            ::core::arch::asm!("isb", options(nostack, preserves_flags));
         }
     }
 
@@ -563,7 +567,7 @@ impl CodeBuf {
 /// One argument, the execution context; one result, the status code the
 /// generated epilogue leaves in `x0`. `extern "C"` is AAPCS64 on this target,
 /// and there is no other spelling for it.
-pub type Entry = unsafe extern "C" fn(*mut core::ffi::c_void) -> u64;
+pub type Entry = unsafe extern "C" fn(*mut ::core::ffi::c_void) -> u64;
 
 impl Drop for CodeBuf {
     fn drop(&mut self) {

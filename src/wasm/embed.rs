@@ -77,7 +77,7 @@ pub const REFUSED: u32 = 0;
 /// `Sync` because [`install`] stores one in a `static` and every hart's
 /// [`Engine`](super::rt::Engine) reads it; `Debug` because CLAUDE.md asks for
 /// it on every public type and an `Engine` holding one has to print.
-pub trait Embedder: Sync + core::fmt::Debug {
+pub trait Embedder: Sync + ::core::fmt::Debug {
     /// Compile and instantiate `module`, returning a handle or [`REFUSED`].
     ///
     /// `module` is a complete wasm binary as [`abi`](super::abi) describes it:

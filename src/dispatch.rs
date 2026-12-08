@@ -152,7 +152,7 @@ use crate::jit::tlb::{Epoch, PAGE_MASK, PAGE_SIZE};
         target_arch = "aarch64"
     )
 ))]
-use core::marker::PhantomData;
+use ::core::marker::PhantomData;
 
 #[cfg(any(
     all(feature = "jit-x86", target_os = "linux", target_arch = "x86_64"),
@@ -786,7 +786,7 @@ where
                 self.stats.compiled += 1;
                 self.stats.linked += 1;
                 self.id = id;
-                self.entered = core::ptr::from_ref(block);
+                self.entered = ::core::ptr::from_ref(block);
                 return Step::Go {
                     id,
                     code,
@@ -819,7 +819,7 @@ where
                 self.stats.compiled += 1;
                 self.stats.linked += 1;
                 self.id = id;
-                self.entered = core::ptr::from_ref(block);
+                self.entered = ::core::ptr::from_ref(block);
                 return Step::Go {
                     id,
                     code,
@@ -1375,7 +1375,7 @@ impl Dispatcher {
                         resumed: None,
                         stopped: None,
                         err: None,
-                        entered: core::ptr::null(),
+                        entered: ::core::ptr::null(),
                         _host: PhantomData,
                     };
                     if let Some(outcome) = engine.run_chained(id, code, host, &mut chain) {

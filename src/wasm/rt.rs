@@ -272,7 +272,7 @@ impl Engine {
     /// # Errors
     ///
     /// A [`Refusal`]. Never an `Error`: a refused block is interpreted.
-    pub fn compile(&mut self, block: &Block) -> core::result::Result<CodeRef, Refusal> {
+    pub fn compile(&mut self, block: &Block) -> ::core::result::Result<CodeRef, Refusal> {
         let compiled = compile(block).inspect_err(|_| self.stats.refused += 1)?;
         // A module this engine emitted that this engine cannot decode is a bug
         // in one of the two files, so it is refused rather than panicked on —

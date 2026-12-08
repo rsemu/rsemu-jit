@@ -118,7 +118,7 @@ unsafe fn syscall6(n: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64)
     // neither pushes nor uses the red zone. Whether the *arguments* are
     // meaningful for `n` is the caller's obligation, stated above.
     unsafe {
-        core::arch::asm!(
+        ::core::arch::asm!(
             "syscall",
             inlateout("rax") n => ret,
             in("rdi") a1,
@@ -309,7 +309,11 @@ impl CodeBuf {
         // and the mapping is private and anonymous so the two cannot overlap.
         // `u8` needs no alignment.
         unsafe {
-            core::ptr::copy_nonoverlapping(code.as_ptr(), (self.addr + at) as *mut u8, code.len());
+            ::core::ptr::copy_nonoverlapping(
+                code.as_ptr(),
+                (self.addr + at) as *mut u8,
+                code.len(),
+            );
         }
         self.used += len;
         Some(at)
@@ -340,7 +344,7 @@ impl CodeBuf {
         // is open and every page of the mapping is executable. That the bytes
         // there are a function of this signature is the caller's obligation,
         // restated in this function's own `# Safety` section.
-        Some(unsafe { core::mem::transmute::<u64, Entry>(addr) })
+        Some(unsafe { ::core::mem::transmute::<u64, Entry>(addr) })
     }
 
     /// Make `[lo, hi)` writable, sealing whatever window was open before.
@@ -421,7 +425,7 @@ impl CodeBuf {
 /// generated epilogue leaves in `rax`. Everything else a block needs is
 /// reachable from the context, which is what keeps this signature from having
 /// to know anything about a guest.
-pub type Entry = unsafe extern "sysv64" fn(*mut core::ffi::c_void) -> u64;
+pub type Entry = unsafe extern "sysv64" fn(*mut ::core::ffi::c_void) -> u64;
 
 impl Drop for CodeBuf {
     fn drop(&mut self) {

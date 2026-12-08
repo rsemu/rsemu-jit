@@ -86,9 +86,9 @@
 
 #![allow(unsafe_code)]
 
+use ::core::ffi::{c_int, c_void};
 #[cfg(test)]
 use alloc::vec::Vec;
-use core::ffi::{c_int, c_void};
 
 /// The default code buffer: one mebibyte. See the Linux buffer.
 pub const DEFAULT_CAPACITY: u64 = 1 << 20;
@@ -190,7 +190,7 @@ impl CodeBuf {
         // offset 0, which is what `MAP_ANON` requires. `mmap` dereferences
         // nothing, and the region it returns is owned by the `CodeBuf` built
         // from it and unmapped in its `Drop`.
-        let ret = unsafe { mmap(core::ptr::null_mut(), host_len, prot, flags, -1, 0) };
+        let ret = unsafe { mmap(::core::ptr::null_mut(), host_len, prot, flags, -1, 0) };
         // `MAP_FAILED` is `(void *)-1`.
         if ret as usize == usize::MAX || ret.is_null() {
             return None;
@@ -296,7 +296,7 @@ impl CodeBuf {
                 // second toggle is always reached.
                 unsafe {
                     pthread_jit_write_protect_np(0);
-                    core::ptr::copy_nonoverlapping(
+                    ::core::ptr::copy_nonoverlapping(
                         code.as_ptr(),
                         (self.addr + at) as *mut u8,
                         code.len(),
@@ -316,7 +316,7 @@ impl CodeBuf {
                 // succeeded and nothing else changes this mapping's
                 // protection.
                 unsafe {
-                    core::ptr::copy_nonoverlapping(
+                    ::core::ptr::copy_nonoverlapping(
                         code.as_ptr(),
                         (self.addr + at) as *mut u8,
                         code.len(),
@@ -378,7 +378,7 @@ impl CodeBuf {
         // everything written has run just above. That the bytes there are a
         // function of this signature is the caller's obligation, restated in
         // this function's `# Safety` section.
-        Some(unsafe { core::mem::transmute::<u64, Entry>(addr) })
+        Some(unsafe { ::core::mem::transmute::<u64, Entry>(addr) })
     }
 }
 
@@ -538,7 +538,7 @@ mod tests {
             // SAFETY: reading back bytes this buffer owns, inside `used`;
             // the mapping is readable in either state of either mode.
             let seen =
-                unsafe { core::slice::from_raw_parts(buf.addr as *const u8, buf.used as usize) };
+                unsafe { ::core::slice::from_raw_parts(buf.addr as *const u8, buf.used as usize) };
             assert_eq!(seen[0], 0xcc);
             assert!(seen[1..].iter().all(|b| *b == 0x1f));
         }

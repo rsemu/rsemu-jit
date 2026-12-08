@@ -44,7 +44,7 @@
 
 #![allow(unsafe_code)]
 
-use core::ffi::c_void;
+use ::core::ffi::c_void;
 
 use crate::core::error::{BusError, Error};
 use crate::ir::{Block, InsnStart, IrHost, MemOp, RegSlot, Stretch};
@@ -155,7 +155,7 @@ pub enum Event {
 }
 
 /// The same sixteen bytes `jit::x86::rt::Event` asserts, for the same reason.
-const _: () = assert!(core::mem::size_of::<Event>() == 16);
+const _: () = assert!(::core::mem::size_of::<Event>() == 16);
 
 /// The execution context a compiled block runs against.
 ///
@@ -466,7 +466,7 @@ pub(super) unsafe fn host_of<'a, H>(c: &mut Ctx) -> &'a mut H {
 #[inline]
 pub(super) unsafe fn temps_of<'a>(c: &Ctx, len: usize) -> &'a [u64] {
     // SAFETY: the caller's obligation, stated above.
-    unsafe { core::slice::from_raw_parts(c.temps, len) }
+    unsafe { ::core::slice::from_raw_parts(c.temps, len) }
 }
 
 /// Materialize the pending boundary's live mapping into guest state.
@@ -525,7 +525,7 @@ unsafe extern "C" fn flush_thunk<H: IrHost + FastMem>(raw: *mut c_void, lo: u64,
     unsafe {
         let c = ctx_of(raw);
         let block = &*c.block;
-        let all = core::slice::from_raw_parts(c.events, c.event_count as usize);
+        let all = ::core::slice::from_raw_parts(c.events, c.event_count as usize);
         // The whole range in one step, where `plan` could summarise it and
         // the host has the headroom for it. This is the event loop in
         // `replay` with its `spent` question answered ahead of time, and
@@ -629,7 +629,7 @@ unsafe fn replay<H: IrHost + FastMem>(raw: *mut c_void, lo: u64, hi: u64) -> u64
     unsafe {
         let c = ctx_of(raw);
         let block = &*c.block;
-        let all = core::slice::from_raw_parts(c.events, c.event_count as usize);
+        let all = ::core::slice::from_raw_parts(c.events, c.event_count as usize);
         let hi = (hi as usize).min(all.len());
         // Clamped to `hi`, not to the table. `compile` never emits a reversed
         // range — `plan` only ever hands out `(region, here)` with
@@ -825,14 +825,14 @@ unsafe extern "C" fn hand_over_thunk<H: IrHost + FastMem>(raw: *mut c_void, lo: 
     unsafe {
         let c = ctx_of(raw);
         let block = &*c.block;
-        let all = core::slice::from_raw_parts(c.events, c.event_count as usize);
+        let all = ::core::slice::from_raw_parts(c.events, c.event_count as usize);
         hand_over::<H>(c, block, all, lo);
     }
 }
 
 /// [`hand_over_thunk`]'s body.
 fn hand_over<H: IrHost + FastMem>(c: &mut Ctx, block: &Block, all: &[Event], lo: u64) {
-    let owed = core::mem::take(&mut c.owed);
+    let owed = ::core::mem::take(&mut c.owed);
     let Some(&Event::Head {
         before,
         after,

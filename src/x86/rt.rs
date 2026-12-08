@@ -63,8 +63,8 @@
 
 #![allow(unsafe_code)]
 
+use ::core::ffi::c_void;
 use alloc::vec::Vec;
-use core::ffi::c_void;
 
 use crate::core::error::{BusError, Error, Result};
 use crate::ir::{Block, Fault, InsnStart, IrHost, MemOp, Opcode, Outcome, RegSlot, Stretch};
@@ -215,7 +215,7 @@ pub enum Event {
 /// `exit` there. That is a layout decision and not a guarantee, and the whole
 /// argument for a dense event array is that it streams past the cache — so a
 /// field added here without checking this would cost 50% more of it silently.
-const _: () = assert!(core::mem::size_of::<Event>() == 16);
+const _: () = assert!(::core::mem::size_of::<Event>() == 16);
 
 /// The execution context a compiled block runs against.
 ///
@@ -594,7 +594,7 @@ unsafe fn host_of<'a, H>(c: &mut Ctx) -> &'a mut H {
 #[inline]
 unsafe fn temps_of<'a>(c: &Ctx, len: usize) -> &'a [u64] {
     // SAFETY: the caller's obligation, stated above.
-    unsafe { core::slice::from_raw_parts(c.temps, len) }
+    unsafe { ::core::slice::from_raw_parts(c.temps, len) }
 }
 
 /// Materialize the pending boundary's live mapping into guest state.
@@ -673,11 +673,11 @@ unsafe extern "sysv64" fn flush_thunk<H: IrHost + FastMem>(
         // A deferred load's slow path replayed this region as far as its
         // own charge: the rest, event by event, from past it.
         if c.resume > lo {
-            let from = core::mem::take(&mut c.resume);
+            let from = ::core::mem::take(&mut c.resume);
             return replay::<H>(raw, from, hi);
         }
         let block = &*c.block;
-        let all = core::slice::from_raw_parts(c.events, c.event_count as usize);
+        let all = ::core::slice::from_raw_parts(c.events, c.event_count as usize);
         // The whole range in one step, where `plan` could summarise it and
         // the host has the headroom for it. This is the event loop in
         // `replay` with its `spent` question answered ahead of time, and
@@ -803,7 +803,7 @@ unsafe extern "sysv64" fn hand_over_thunk<H: IrHost + FastMem>(raw: *mut c_void,
     unsafe {
         let c = ctx(raw);
         let block = &*c.block;
-        let all = core::slice::from_raw_parts(c.events, c.event_count as usize);
+        let all = ::core::slice::from_raw_parts(c.events, c.event_count as usize);
         hand_over::<H>(c, block, all, second);
     }
 }
@@ -813,7 +813,7 @@ unsafe extern "sysv64" fn hand_over_thunk<H: IrHost + FastMem>(raw: *mut c_void,
 /// at `lo`: each round then made two flushes, the branch's over the body
 /// and the exit's over the taken side, and is handed over as both.
 fn hand_over<H: IrHost + FastMem>(c: &mut Ctx, block: &Block, all: &[Event], second: u64) {
-    let owed = core::mem::take(&mut c.owed);
+    let owed = ::core::mem::take(&mut c.owed);
     let Some(body) = summarised(block, all, 0) else {
         return;
     };
@@ -934,7 +934,7 @@ unsafe fn replay<H: IrHost + FastMem>(raw: *mut c_void, lo: u64, hi: u64) -> u64
     unsafe {
         let c = ctx(raw);
         let block = &*c.block;
-        let all = core::slice::from_raw_parts(c.events, c.event_count as usize);
+        let all = ::core::slice::from_raw_parts(c.events, c.event_count as usize);
         let hi = (hi as usize).min(all.len());
         // Clamped to `hi`, not to the table. `compile` never emits a reversed
         // range — `plan` only ever hands out `(region, here)` with
@@ -1181,8 +1181,8 @@ where
         debug_assert_eq!(c.owed, 0, "a block left with runs it never handed over");
         if c.linked != 0 {
             chain.linked(
-                core::mem::take(&mut c.linked),
-                core::mem::take(&mut c.linked_insns),
+                ::core::mem::take(&mut c.linked),
+                ::core::mem::take(&mut c.linked_insns),
             );
         }
         let temps = temps_of(c, block.temp_count());
@@ -1219,10 +1219,10 @@ where
         // the chain ends.
         let host = host_of::<H>(c);
         let (plan, stores) = host.mem_plans();
-        c.tlb_base = plan.map_or(core::ptr::null(), |p| p.set.base);
+        c.tlb_base = plan.map_or(::core::ptr::null(), |p| p.set.base);
         c.tlb_mask = plan.map_or(0, |p| p.set.mask);
         c.tag_bits = plan.map_or(0, |p| p.tag);
-        c.st_base = stores.map_or(core::ptr::null(), |p| p.set.base);
+        c.st_base = stores.map_or(::core::ptr::null(), |p| p.set.base);
         c.st_mask = stores.map_or(0, |p| p.set.mask);
         c.st_tag = stores.map_or(0, |p| p.tag);
         c.ticks = 0;
@@ -1524,7 +1524,7 @@ impl Engine {
     /// # Errors
     ///
     /// [`Refusal`], naming the op or the shape that stopped it.
-    pub fn compile(&mut self, block: &Block) -> core::result::Result<CodeRef, Refusal> {
+    pub fn compile(&mut self, block: &Block) -> ::core::result::Result<CodeRef, Refusal> {
         let compiled = match compile_deferring(
             block,
             self.regs,
@@ -1623,7 +1623,7 @@ impl Engine {
         // SAFETY: `block` is a live reference held for the whole call, and no
         // chain hook is given, so nothing re-points the context at anything
         // else.
-        unsafe { self.enter_at(core::ptr::from_ref(block), code, host, None, None) }
+        unsafe { self.enter_at(::core::ptr::from_ref(block), code, host, None, None) }
     }
 
     /// Execute the block `id` names, and let it **jump straight on** to its
@@ -1666,10 +1666,10 @@ impl Engine {
         H: IrHost + StoreLog + FastMem,
     {
         let block = chain.block(id).expect("the entry block is resident");
-        let block: *const Block = core::ptr::from_ref(block);
+        let block: *const Block = ::core::ptr::from_ref(block);
         let hook = (
             chain_thunk::<F, H> as ChainFn,
-            core::ptr::from_mut(chain).cast::<c_void>(),
+            ::core::ptr::from_mut(chain).cast::<c_void>(),
         );
         let links = link_thunk::<F, H> as LinkFn;
         // SAFETY: `block` names a `Block` the chain's own cache holds, and the
@@ -1709,7 +1709,7 @@ impl Engine {
         // this is a mismatch only a caller mixing hosts on one engine can
         // produce, and the answer to it is the interpreter rather than a
         // wild read.
-        let mut slots = host.slot_plan().map_or(core::ptr::null(), |p| p.base);
+        let mut slots = host.slot_plan().map_or(::core::ptr::null(), |p| p.base);
         if self.in_place && slots.is_null() {
             return None;
         }
@@ -1727,7 +1727,7 @@ impl Engine {
             match host.slot_store_plan() {
                 Some(plan)
                     if plan.len >= self.stored as usize
-                        && (slots.is_null() || core::ptr::eq(slots, plan.base)) =>
+                        && (slots.is_null() || ::core::ptr::eq(slots, plan.base)) =>
                 {
                     // The pointer handed over for writing, in place of the
                     // one handed over for reading: generated code stores
@@ -1782,9 +1782,9 @@ impl Engine {
         let mut ctx = Ctx {
             temps: self.temps.as_mut_ptr(),
             vt: &raw const vt,
-            host: core::ptr::from_mut(host).cast::<c_void>(),
+            host: ::core::ptr::from_mut(host).cast::<c_void>(),
             block,
-            tlb_base: plan.map_or(core::ptr::null(), |p| p.set.base),
+            tlb_base: plan.map_or(::core::ptr::null(), |p| p.set.base),
             tlb_mask: plan.map_or(0, |p| p.set.mask),
             tag_bits: plan.map_or(0, |p| p.tag),
             out_pc: 0,
@@ -1798,14 +1798,14 @@ impl Engine {
             committed: 0,
             published: 1,
             fast_hits: 0,
-            st_base: stores.map_or(core::ptr::null(), |p| p.set.base),
+            st_base: stores.map_or(::core::ptr::null(), |p| p.set.base),
             st_mask: stores.map_or(0, |p| p.set.mask),
             st_tag: stores.map_or(0, |p| p.tag),
             fast_writes: 0,
             events,
             event_count,
             chain: chain.map_or(0, |(f, _)| f as usize as u64),
-            chain_ctl: chain.map_or(core::ptr::null_mut(), |(_, c)| c),
+            chain_ctl: chain.map_or(::core::ptr::null_mut(), |(_, c)| c),
             out_status: 0,
             blocks_run: 0,
             slots,
@@ -1868,7 +1868,7 @@ impl Engine {
         let entry = unsafe { self.buf.entry(offset) }?;
         // SAFETY: as above. `ctx` is a live, initialized `Ctx` and the pointer
         // does not escape the call.
-        let stop = unsafe { entry(core::ptr::from_mut(&mut ctx).cast::<c_void>()) };
+        let stop = unsafe { entry(::core::ptr::from_mut(&mut ctx).cast::<c_void>()) };
 
         if ctx.blocks_run != 0 {
             // The frame holds the *last* block of the chain's temporaries, and

@@ -67,8 +67,8 @@ pub enum ExecError {
     Exhausted,
 }
 
-impl core::fmt::Display for ExecError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+impl ::core::fmt::Display for ExecError {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         match self {
             ExecError::Malformed(w) => write!(f, "malformed generated module: {w}"),
             ExecError::Trap(w) => write!(f, "generated code trapped: {w}"),

@@ -12,10 +12,10 @@ fn the_entry_layout_a_code_generator_bakes_in_is_the_one_rust_built() {
     // two `mov`s, from constants it cannot re-derive. Adding a field or
     // reordering two is then a miscompile rather than a build error, so
     // the agreement is asserted here where the layout is decided.
-    assert_eq!(core::mem::size_of::<Entry>() as u64, FastSet::STRIDE);
+    assert_eq!(::core::mem::size_of::<Entry>() as u64, FastSet::STRIDE);
     assert!(FastSet::STRIDE.is_power_of_two());
-    assert_eq!(core::mem::offset_of!(Entry, tag) as u64, FastSet::TAG);
-    assert_eq!(core::mem::offset_of!(Entry, host) as u64, FastSet::HOST);
+    assert_eq!(::core::mem::offset_of!(Entry, tag) as u64, FastSet::TAG);
+    assert_eq!(::core::mem::offset_of!(Entry, host) as u64, FastSet::HOST);
 }
 
 fn space() -> (Arc<AddressSpace>, Arc<RamStore>) {

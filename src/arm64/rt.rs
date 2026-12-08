@@ -26,8 +26,8 @@
 
 #![allow(unsafe_code)]
 
+use ::core::ffi::c_void;
 use alloc::vec::Vec;
-use core::ffi::c_void;
 
 use crate::core::error::{BusError, Error, Result};
 use crate::ir::{Block, Fault, IrHost, Outcome};
@@ -113,8 +113,8 @@ where
         debug_assert_eq!(c.owed, 0, "a block left with runs it never handed over");
         if c.linked != 0 {
             chain.linked(
-                core::mem::take(&mut c.linked),
-                core::mem::take(&mut c.linked_insns),
+                ::core::mem::take(&mut c.linked),
+                ::core::mem::take(&mut c.linked_insns),
             );
         }
         let temps = super::abi::temps_of(c, block.temp_count());
@@ -144,7 +144,7 @@ where
             // cannot be wrong.
             return 0;
         };
-        c.block = core::ptr::from_ref(block);
+        c.block = ::core::ptr::from_ref(block);
         c.events = code.events as *const Event;
         c.event_count = u64::from(code.event_count);
         // Everything `Engine::run` sets afresh for a block, set afresh. The
@@ -153,10 +153,10 @@ where
         // the chain ends.
         let host = super::abi::host_of::<H>(c);
         let (plan, stores) = host.mem_plans();
-        c.tlb_base = plan.map_or(core::ptr::null(), |p| p.set.base);
+        c.tlb_base = plan.map_or(::core::ptr::null(), |p| p.set.base);
         c.tlb_mask = plan.map_or(0, |p| p.set.mask);
         c.tag_bits = plan.map_or(0, |p| p.tag);
-        c.st_base = stores.map_or(core::ptr::null(), |p| p.set.base);
+        c.st_base = stores.map_or(::core::ptr::null(), |p| p.set.base);
         c.st_mask = stores.map_or(0, |p| p.set.mask);
         c.st_tag = stores.map_or(0, |p| p.tag);
         c.ticks = 0;
@@ -401,7 +401,7 @@ impl Engine {
     /// # Errors
     ///
     /// [`Refusal`], naming the op or the shape that stopped it.
-    pub fn compile(&mut self, block: &Block) -> core::result::Result<CodeRef, Refusal> {
+    pub fn compile(&mut self, block: &Block) -> ::core::result::Result<CodeRef, Refusal> {
         let compiled = match compile_linked(block, self.regs, self.slots, self.exits, self.links) {
             Ok(c) => c,
             Err(e) => {
@@ -492,7 +492,7 @@ impl Engine {
         // SAFETY: `block` is a live reference held for the whole call, and no
         // chain hook is given, so nothing re-points the context at anything
         // else.
-        unsafe { self.enter_at(core::ptr::from_ref(block), code, host, None, None) }
+        unsafe { self.enter_at(::core::ptr::from_ref(block), code, host, None, None) }
     }
 
     /// Execute the block `id` names, and let it **branch straight on** to its
@@ -523,10 +523,10 @@ impl Engine {
         H: IrHost + StoreLog + FastMem,
     {
         let block = chain.block(id).expect("the entry block is resident");
-        let block: *const Block = core::ptr::from_ref(block);
+        let block: *const Block = ::core::ptr::from_ref(block);
         let hook = (
             chain_thunk::<F, H> as ChainFn,
-            core::ptr::from_mut(chain).cast::<c_void>(),
+            ::core::ptr::from_mut(chain).cast::<c_void>(),
         );
         let links = link_thunk::<F, H> as LinkFn;
         // SAFETY: `block` names a `Block` the chain's own cache holds, and the
@@ -564,7 +564,7 @@ impl Engine {
         // and this host published no array, none is run; and if any stores a
         // slot at an exit, this host's store promise has to cover it, through
         // the same array the reads come out of.
-        let mut slots = host.slot_plan().map_or(core::ptr::null(), |p| p.base);
+        let mut slots = host.slot_plan().map_or(::core::ptr::null(), |p| p.base);
         if self.in_place && slots.is_null() {
             return None;
         }
@@ -572,7 +572,7 @@ impl Engine {
             match host.slot_store_plan() {
                 Some(plan)
                     if plan.len >= self.stored as usize
-                        && (slots.is_null() || core::ptr::eq(slots, plan.base)) =>
+                        && (slots.is_null() || ::core::ptr::eq(slots, plan.base)) =>
                 {
                     // The pointer handed over for writing, in place of the
                     // one handed over for reading.
@@ -614,9 +614,9 @@ impl Engine {
         let mut ctx = Ctx {
             temps: self.temps.as_mut_ptr(),
             vt: &raw const vt,
-            host: core::ptr::from_mut(host).cast::<c_void>(),
+            host: ::core::ptr::from_mut(host).cast::<c_void>(),
             block,
-            tlb_base: plan.map_or(core::ptr::null(), |p| p.set.base),
+            tlb_base: plan.map_or(::core::ptr::null(), |p| p.set.base),
             tlb_mask: plan.map_or(0, |p| p.set.mask),
             tag_bits: plan.map_or(0, |p| p.tag),
             out_pc: 0,
@@ -630,14 +630,14 @@ impl Engine {
             committed: 0,
             published: 1,
             fast_hits: 0,
-            st_base: stores.map_or(core::ptr::null(), |p| p.set.base),
+            st_base: stores.map_or(::core::ptr::null(), |p| p.set.base),
             st_mask: stores.map_or(0, |p| p.set.mask),
             st_tag: stores.map_or(0, |p| p.tag),
             fast_writes: 0,
             events,
             event_count,
             chain: chain.map_or(0, |(f, _)| f as usize as u64),
-            chain_ctl: chain.map_or(core::ptr::null_mut(), |(_, c)| c),
+            chain_ctl: chain.map_or(::core::ptr::null_mut(), |(_, c)| c),
             out_status: 0,
             blocks_run: 0,
             slots,
@@ -693,7 +693,7 @@ impl Engine {
         let entry = unsafe { self.buf.entry(offset) }?;
         // SAFETY: as above. `ctx` is a live, initialized `Ctx` and the pointer
         // does not escape the call.
-        let stop = unsafe { entry(core::ptr::from_mut(&mut ctx).cast::<c_void>()) };
+        let stop = unsafe { entry(::core::ptr::from_mut(&mut ctx).cast::<c_void>()) };
 
         if ctx.blocks_run != 0 {
             // The frame holds the *last* block of the chain's temporaries, and

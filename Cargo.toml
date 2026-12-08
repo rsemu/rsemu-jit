@@ -1,0 +1,185 @@
+[package]
+name          = "rsemu-jit"
+version       = "0.1.0"
+edition       = "2024"
+# The floor rsemu holds to (its Cargo.toml says why); CI builds on it.
+rust-version  = "1.91"
+authors       = ["Karpeles Lab Inc."]
+license       = "MIT"
+description   = "JIT backends (x86-64, AArch64, wasm) and the translation cache for the rsemu emulator"
+repository    = "https://github.com/rsemu/rsemu-jit"
+homepage      = "https://github.com/rsemu/rsemu"
+readme        = "README.md"
+keywords      = ["emulator", "emulation", "no_std"]
+categories    = ["emulators", "no-std"]
+# What ships is what a dependent compiles: `src/` and the files it
+# `include_str!`s. Tests, docs, scripts and CI stay in the repository, and so
+# do the in-tree unit-test files, which only `cfg(test)` declares.
+exclude = [
+    "/.github",
+    "/docs",
+    "/scripts",
+    "/tests",
+    "/fuzz",
+    "/benches",
+    "/CLAUDE.md",
+    "/release-plz.toml",
+    "/CHANGELOG.md",
+    "/src/**/tests.rs",
+    "/src/**/tests/",
+    "/src/**/tests_*.rs",
+    "/src/**/*tests.rs",
+    "/src/**/conformance.rs",
+    "/machines/tests",
+]
+
+[dependencies]
+rsemu-core = { version = "0.1", default-features = false }
+rsemu-ir = { version = "0.1", default-features = false }
+
+[features]
+# `std` is a default feature, as in rsemu: `--no-default-features` is the
+# `no_std` build. A dependent names exactly the components it wants; every
+# component feature has the same name as in rsemu, and a name that belongs to
+# another rsemu crate is forwarded to it (docs/split/design.md §3).
+default = ["std", "jit"]
+
+# The translation runtime (src/jit): the three mechanisms ROADMAP.md §9.1 says
+# actually produce speed, in the order it puts them in. A per-CPU
+# direct-mapped software TLB (4096 entries per set, split by access type,
+# entry = guest page tag plus host addend) that resolves a guest address to a
+# byte offset in a `RamStore` without taking the address space's read guard; a
+# translation block cache keyed on `(guest PC, Block::key)` with block
+# chaining — an exit patched straight to its successor, and back edges so it
+# can be unpatched — and self-modifying-code detection through a page filter
+# over the pages translations were lifted from.
+#
+# Deliberately **not** here yet: any host code generation. The dispatcher runs
+# blocks on `ir::Interp`, which is the oracle every host backend will be
+# differentially tested against, and every mechanism above is already the
+# shape a code generator needs. That also means this round needs no W^X buffer
+# and therefore no `unsafe` and no `std`: it is `no_std + alloc` like the IR it
+# serves, so §11's bare-metal row gets the cache too. The `std` line moves in
+# the file that needs it, when one does. Needs `ir`; adds no dependencies.
+jit = ["rsemu-ir/ir"]
+
+# The aarch64 host code generator (src/jit/arm64): ROADMAP.md §9's second
+# backend, and the reason `engine = "jit-host"` stops being a synonym for the
+# IR interpreter on Apple silicon, on an Arm server, and in this repository's
+# own `aarch64 (weak memory)` CI job. An IR block is lowered to A64 — every
+# encoding derived from the Arm Architecture Reference Manual, DDI 0487 — into
+# a W^X buffer mapped by raw `mmap` and flipped by raw `mprotect`, never both
+# at once, no libc; and the software TLB's fast path is inlined into it, which
+# is §9.1's "mask, compare, add, load" on a second host.
+#
+# What A64 needs and x86-64 does not is **cache maintenance**: the instruction
+# cache is not architecturally coherent with the data cache, so
+# `src/jit/arm64/buf.rs` runs DDI 0487's `DC CVAU` / `DSB ISH` / `IC IVAU` /
+# `DSB ISH` / `ISB` sequence over what it wrote before sealing the window.
+# `Opcode::FENCE` is `DMB ISH` here where it is `MFENCE` there, for the reason
+# `docs/techniques/memory-models.md` gives.
+#
+# A block carrying an op this backend does not lower is **refused** and runs on
+# `ir::Interp`, exactly as with `jit-x86`, so the interpreter stays the oracle
+# and a partial backend is a correct one.
+#
+# No new `unsafe` subsystem: this is the same JIT code buffer CLAUDE.md already
+# sanctions, implemented for a second host, confined to `src/jit/arm64/buf.rs`
+# (`buf_macos.rs` on macOS), `rt.rs` and `abi.rs`. Adds no dependencies. Needs `jit`, and implies `std` to
+# match `jit-x86`.
+#
+# Unlike `jit-x86`, the module is gated on the **feature alone** and only its
+# two host-touching files carry a `target_arch` gate: an instruction encoder
+# and a code generator are integer arithmetic, so turning this on for an
+# x86-64 build compiles and *tests* both of them — which is most of what stands
+# between this backend and a silent regression, since its functional tests can
+# only run on an aarch64 runner. It executes on aarch64 Linux and on macOS
+# (Apple silicon), where the code buffer is a `MAP_JIT` mapping toggled by
+# `pthread_jit_write_protect_np` through libSystem — no crate, see CLAUDE.md's
+# `unsafe` section.
+jit-arm64 = ["jit", "std", "rsemu-ir/ir"]
+
+# The WebAssembly code generator (src/jit/wasm): ROADMAP.md §11.4, "The JIT
+# without `mmap`". wasm has no writable-then-executable memory, so an IR block
+# becomes a *wasm module* — one function, guest state and helpers reached
+# through imports, the temporary frame in the embedder's own linear memory so
+# it can live in a `SharedArrayBuffer` — instead of machine code in a W^X
+# buffer. Every constant in it comes from the WebAssembly Core Specification
+# §5 (binary format) and §4 (execution), which is an open standard.
+#
+# Three ways it differs from the two native backends, all of them consequences
+# of the target rather than choices:
+#
+#   * **No `unsafe`, and no host gate.** A module is a byte vector and entering
+#     one is a safe call, so this adds no new sanctioned `unsafe` site and does
+#     not touch the existing seven; and nothing in it executes host
+#     instructions, so every file compiles and is tested on every target,
+#     including `no_std` — this is the only JIT backend that does not imply
+#     `std`.
+#   * **No block chaining.** An instantiated module's branches cannot be
+#     patched, so every exit returns to the dispatcher (§11.4 says so, and says
+#     what it costs). The block cache's own chaining is untouched.
+#   * **A reference executor, and a browser embedder.** Off a browser there is
+#     nothing to run a module but a small wasm interpreter, which ships here so
+#     that `engine = "jit-wasm"` executes — and joins the determinism gate — on
+#     every host. It is correctness evidence, not a speed path, and it is
+#     slower than the IR interpreter. On `wasm32-unknown-unknown` with `wasm`,
+#     `jit::wasm::embed` routes each module to the page's own engine instead
+#     (three imports, four exports, `web/src/jit.js`), where it runs at 1.50x
+#     the IR interpreter; see docs/techniques/wasm-jit.md.
+#
+# A block carrying an op this backend does not lower is refused and runs on
+# `ir::Interp`, exactly as with the native backends. Adds no dependencies.
+# Needs `jit`.
+jit-wasm = ["jit", "rsemu-ir/ir"]
+
+# The x86-64 host code generator (src/jit/x86): ROADMAP.md §9's first backend,
+# and §9.1's fourth mechanism after the TLB, the block cache and SMC detection.
+# An IR block is lowered to machine code in a W^X buffer — mapped RW by raw
+# `mmap`, flipped to RX by raw `mprotect`, never both at once, no libc — and the
+# software TLB's fast path is inlined into it: a null check, an alignment test,
+# an index, a tag compare, an add and a `mov`, which is §9.1's "mask, compare,
+# add, load".
+#
+# A block carrying an op the backend does not lower is **refused** and runs on
+# `ir::Interp` instead, which is the same degradation §9 asks for from an
+# unsupported host. The interpreter therefore stays the oracle, and both
+# differential harnesses run the compiled path against it.
+#
+# This is the crate's second `unsafe` subsystem, on §0's sanctioned list — the
+# JIT code buffer — confined to `src/jit/x86/buf.rs` and `src/jit/x86/rt.rs`.
+# Adds no dependencies. Needs `jit`, and implies `std` because `jit/x86` lives
+# above the `std` line with `host/` and `accel/`.
+#
+# x86-64 Linux only, and `cfg`-gated to it in `src/jit/mod.rs`: a `syscall`
+# instruction and an instruction encoder mean nothing on another target, and
+# wasm has no writable-then-executable memory at all (§11.4), so the module is
+# absent there rather than present and refusing. Turning the feature on for a
+# wasm or macOS build is harmless.
+jit-x86 = ["jit", "std", "rsemu-ir/ir"]
+
+# Pulls in `std`. Without it the crate is `no_std + alloc`, which CI builds on
+# every commit — the emulation core must never depend on `std` (ROADMAP.md §0).
+std = ["rsemu-core/std", "rsemu-ir/std"]
+
+[lints.rust]
+# Scoped `#[allow(unsafe_code)]` only in the subsystems rsemu's CLAUDE.md lists.
+unsafe_code       = "deny"
+missing_docs      = "warn"
+unreachable_pub   = "warn"
+
+[lints.clippy]
+# Guest arithmetic wraps by definition, so the intent is spelled out at every
+# site rather than inherited from the build profile.
+arithmetic_side_effects = "allow"
+
+# See rsemu's Cargo.toml: full DWARF makes the test binaries enormous.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]

@@ -107,8 +107,8 @@ pub enum Refusal {
     TooManyTemps,
 }
 
-impl core::fmt::Display for Refusal {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+impl ::core::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         match self {
             Refusal::Op(op) => write!(f, "no lowering for `{op}`"),
             Refusal::Type(t) => write!(f, "wasm has no value type for an `{t}`"),
