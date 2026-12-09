@@ -1,5 +1,10 @@
 # rsemu-jit
 
+[![CI](https://github.com/rsemu/rsemu-jit/actions/workflows/ci.yml/badge.svg)](https://github.com/rsemu/rsemu-jit/actions/workflows/ci.yml)
+[![crates.io](https://img.shields.io/crates/v/rsemu-jit.svg)](https://crates.io/crates/rsemu-jit)
+[![docs.rs](https://img.shields.io/docsrs/rsemu-jit)](https://docs.rs/rsemu-jit)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 JIT backends (x86-64, AArch64, wasm) and the translation cache for the rsemu emulator.
 
 Part of [rsemu](https://github.com/rsemu/rsemu), a multiplatform emulator in
