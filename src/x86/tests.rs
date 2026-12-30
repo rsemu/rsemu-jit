@@ -3642,6 +3642,31 @@ fn the_inlined_probe_really_serves_the_stores() {
 }
 
 #[test]
+fn an_inlined_load_keeps_the_high_bits_of_the_page_tag() {
+    // The page mask is a sign-extended imm32. A zero-extended mask
+    // would send the second access through the host again.
+    let high = (1u64 << 41) | BASE;
+    let mut host = Scratch::new(true);
+    let space = AddressSpace::new("high", 64).with_unassigned(UnassignedPolicy::FAULT);
+    space
+        .topology()
+        .map(Region::ram("high", Arc::clone(&host.ram)), high)
+        .expect("high memory maps");
+    host.tlb = Tlb::with_entries(Arc::new(space), 2);
+    let block = faulting_block(high + 64);
+    let mut engine = Engine::with_capacity(1 << 16).expect("a code buffer");
+    let code = engine.compile(&block).expect("compiles");
+    for _ in 0..2 {
+        let result = engine
+            .run(&block, code, &mut host)
+            .expect("live")
+            .expect("ok");
+        assert!(!matches!(result, Outcome::Fault(_)));
+    }
+    assert_eq!(engine.stats().fast_loads, 1);
+}
+
+#[test]
 fn the_inlined_probe_really_serves_the_loads() {
     // A benchmark, and a table, and a claim about a TLB — with nothing
     // asserting the fast path was ever taken. This is that assertion.

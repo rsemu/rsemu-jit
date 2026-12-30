@@ -3301,17 +3301,19 @@ impl<'a> Compiler<'a> {
         // index = (addr >> 12) & mask, scaled by the entry stride
         self.asm.mov_rr(Reg::Rcx, Reg::Rax);
         self.asm.shift_ri(Shift::Shr, Reg::Rcx, 12);
-        self.asm.mov_rm(Reg::Rdx, Reg::Rbx, mask);
-        self.asm.alu_rr(Alu::And, Reg::Rcx, Reg::Rdx);
+        self.asm.alu_rm(Alu::And, Reg::Rcx, Reg::Rbx, mask);
         self.asm
             .shift_ri(Shift::Shl, Reg::Rcx, FastSet::STRIDE.trailing_zeros() as u8);
         self.asm.alu_rr(Alu::Add, Reg::Rcx, Reg::Rsi);
         // tag = (addr & !PAGE_MASK) | context | valid
         self.asm.mov_rr(Reg::Rdx, Reg::Rax);
-        self.asm.mov_ri(Reg::Rsi, !PAGE_MASK);
-        self.asm.alu_rr(Alu::And, Reg::Rdx, Reg::Rsi);
-        self.asm.mov_rm(Reg::Rsi, Reg::Rbx, tag_bits);
-        self.asm.alu_rr(Alu::Or, Reg::Rdx, Reg::Rsi);
+        // AND r64, imm32 sign-extends the immediate, keeping all the
+        // high guest address bits in the tag. Neither mask needs a
+        // scratch register, and the runtime tag is a memory operand.
+        const PAGE_BASE: i32 = !PAGE_MASK as i32;
+        const { assert!(PAGE_BASE as u64 == !PAGE_MASK) };
+        self.asm.alu_ri(Alu::And, Reg::Rdx, PAGE_BASE);
+        self.asm.alu_rm(Alu::Or, Reg::Rdx, Reg::Rbx, tag_bits);
         let tag = i32::try_from(FastSet::TAG).unwrap_or(0);
         self.asm.alu_rm(Alu::Cmp, Reg::Rdx, Reg::Rcx, tag);
         slow.push(self.asm.jcc(Cc::Ne));
