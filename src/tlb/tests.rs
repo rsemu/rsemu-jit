@@ -918,6 +918,10 @@ fn a_page_the_region_only_half_covers_is_not_cached() {
 fn subpages_keep_translations_permissions_and_dirty_addresses_separate() {
     let (space, ram) = space();
     let mut tlb = Tlb::with_subpages(space, 4);
+    assert!(crate::SubpagePlan::EMPTY.is_empty());
+    let (loads, stores) = tlb.subpage_plans(BARE);
+    assert!(!loads.is_empty());
+    assert!(!stores.is_empty());
     assert_eq!(tlb.page_size(), 1024);
     let va = 0xffff_ffff_ffff_f000;
     // Different physical order, including a change of quarter within

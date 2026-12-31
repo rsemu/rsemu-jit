@@ -76,6 +76,14 @@ impl SubpagePlan {
         },
         tag: 0,
     });
+
+    /// Whether this plan names no table. A populated table can still
+    /// miss on every access until its first translation is installed.
+    #[inline]
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.set.base.is_null()
+    }
 }
 
 /// The parts of a host's memory path a backend may inline, for one access
