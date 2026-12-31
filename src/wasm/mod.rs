@@ -16,25 +16,25 @@
 //! bounded module table with eviction, and the interpreter as the fallback for
 //! any block this backend refuses.
 //!
-//! **There are two things that can run a generated module.** [`exec`](crate::wasm::exec) is a
+//! **There are two things that can run a generated module.** [`crate::wasm::exec`] is a
 //! wasm interpreter over the emitted subset and ships everywhere, so the
 //! backend executes — and is hashed against `ir::Interp` — on every target.
-//! [`Embedder`](crate::wasm::embed::Embedder) is the seam a *host* engine plugs into, and
+//! [`crate::wasm::Embedder`] is the seam a *host* engine plugs into, and
 //! [`rsemu::wasm`](https://docs.rs/rsemu/latest/rsemu/wasm/index.html) implements it for `wasm32-unknown-unknown`, where the
 //! page's own `WebAssembly` compiles each module once. Which one ran is a
-//! statistic ([`EngineStats::embedded`](crate::wasm::rt::EngineStats::embedded))
+//! statistic ([`crate::wasm::EngineStats::embedded`])
 //! and never a behaviour.
 //!
 //! # The six files
 //!
 //! | file | what it is | needs an embedder | `unsafe` |
 //! | --- | --- | --- | --- |
-//! | [`emit`](crate::wasm::emit) | a wasm binary encoder over a `Vec<u8>` | no | no |
-//! | [`abi`](crate::wasm::abi) | the contract generated code is compiled against | no | no |
+//! | [`crate::wasm::emit`] | a wasm binary encoder over a `Vec<u8>` | no | no |
+//! | [`crate::wasm::abi`] | the contract generated code is compiled against | no | no |
 //! | [`compile`](mod@crate::wasm::compile) | one IR block lowered to that encoder | no | no |
-//! | [`exec`](crate::wasm::exec) | the reference executor: a wasm interpreter over the emitted subset | no | no |
-//! | [`embed`](crate::wasm::embed) | the seam a host instantiates modules through | **it is one** | no |
-//! | [`rt`](crate::wasm::rt) | the module table, the imports, and the run | no | no |
+//! | [`crate::wasm::exec`] | the reference executor: a wasm interpreter over the emitted subset | no | no |
+//! | [`crate::wasm::embed`] | the seam a host instantiates modules through | **it is one** | no |
+//! | [`crate::wasm::rt`] | the module table, the imports, and the run | no | no |
 //!
 //! **No `unsafe` anywhere, and no host gate anywhere.** Both are worth saying
 //! plainly, because both are differences from the two native backends rather
@@ -48,7 +48,7 @@
 //! is `cfg`-gated to x86-64 Linux — every file compiles, and is tested, on
 //! every target in the matrix.
 //!
-//! That survives the browser embedder. [`embed`](crate::wasm::embed) is a
+//! That survives the browser embedder. [`crate::wasm::embed`] is a
 //! trait whose arguments
 //! are a byte slice, a `&mut [u8]` and a `&mut dyn Env`; the raw pointer a
 //! browser needs to route an import back into that `Env` is minted and
@@ -65,9 +65,9 @@
 //! > list.
 //!
 //! Kept, and sharpened. There is no [`Chain`] for this
-//! backend and there cannot be one: [`Engine::run`](crate::wasm::rt::Engine::run) executes
+//! backend and there cannot be one: [`crate::wasm::Engine::run`] executes
 //! exactly one block and returns, so a `goto_tb` costs a full return to
-//! [`Dispatcher`]. What that loses is the *direct
+//! [`crate::Dispatcher`]. What that loses is the *direct
 //! link*; what it keeps is everything the block cache already does — the
 //! keyed lookup, the patched exits at the cache level, the page-dirty
 //! invalidation — because all of that is `no_std` Rust above the backend and
@@ -80,7 +80,7 @@
 //!
 //! The native backends invalidate by *unpatching* a predecessor's jump. There
 //! is nothing to unpatch here, and there does not need to be: a module is only
-//! ever reached through [`BlockCache`], so a block the
+//! ever reached through [`crate::BlockCache`], so a block the
 //! cache drops is a module nothing can reach. Three things drop one, and they
 //! are the three the rest of `jit/` already has:
 //!
@@ -88,7 +88,7 @@
 //!   log, drained at every block boundary;
 //! * a **topology bump**, which flushes the whole cache;
 //! * **eviction** from this backend's own module table, which bumps that
-//!   slot's generation so the [`CodeRef`] naming it stops
+//!   slot's generation so the [`crate::CodeRef`] naming it stops
 //!   being live and the dispatcher compiles again.
 //!
 //! No third mechanism, and no window in which a stale module is reachable,
@@ -120,7 +120,7 @@
 //! engine and carried on under another — and, since the embedder landed,
 //! `rsemu/web/check.mjs` §1c, which asserts the same thing with the page's own
 //! engine running the modules. The first three only ever put
-//! [`exec`](crate::wasm::exec) behind them, so on their own they check
+//! [`crate::wasm::exec`] behind them, so on their own they check
 //! this project's reading of the core specification; the fourth is what
 //! removes that qualifier.
 //!
@@ -128,11 +128,11 @@
 //!
 //! On a native host this backend is **slower than the IR interpreter**, and it
 //! is meant to be: with no embedder there is nothing to run a module but
-//! [`exec`](crate::wasm::exec), so a block is interpreted twice over. In
+//! [`crate::wasm::exec`], so a block is interpreted twice over. In
 //! a browser the page's own engine compiles each module once, which is what
 //! the backend is for. The same guest for the same span, both ways:
 //!
-//! | engine | native ([`exec`](crate::wasm::exec)) | in V8 |
+//! | engine | native ([`crate::wasm::exec`]) | in V8 |
 //! | --- | --- | --- |
 //! | `interp` | 1064 ms, 1.00× | 922 ms, 1.00× |
 //! | `jit` | 517 ms, 2.06× | 840 ms, 1.10× |
