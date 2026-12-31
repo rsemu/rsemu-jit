@@ -10,6 +10,19 @@ rsemu 0.0.29. For the history of this code before 0.1.0, see
 [rsemu's changelog](https://github.com/rsemu/rsemu/blob/master/CHANGELOG.md).
 
 ## [Unreleased]
+## [0.2.8](https://github.com/rsemu/rsemu-jit/compare/v0.2.7...v0.2.8) - 2026-12-31
+
+### Added
+
+- *(jit)* support native probes for independent 1 KiB translations
+
+### Fixed
+
+- *(jit)* expose whether a subpage plan has a table
+
+### Other
+
+- *(wasm)* resolve backend and dispatch links on supported Rust versions
 ## [0.2.7](https://github.com/rsemu/rsemu-jit/compare/v0.2.6...v0.2.7) - 2026-12-30
 
 ### Other
