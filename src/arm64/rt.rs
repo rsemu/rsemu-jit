@@ -39,7 +39,7 @@ use super::abi::{
     ChainFn, Ctx, Event, HELPER_ARGS, LINK_UNASKED, LinkFn, Vtable, error_of, publish, status,
 };
 use super::buf::{CodeBuf, DEFAULT_CAPACITY};
-use super::compile::{Compiled, Exits, Refusal, Regs, Slots, compile_linked};
+use super::compile::{Compiled, Exits, Refusal, Regs, Slots, compile_pages};
 
 /// What an engine has been asked to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -188,7 +188,7 @@ where
         // which are the engine's own statistics and are folded in once when
         // the chain ends.
         let host = super::abi::host_of::<H>(c);
-        let (plan, stores) = host.mem_plans();
+        let (plan, stores) = crate::jump::plans(host, ctl.subpages);
         c.tlb_base = plan.map_or(::core::ptr::null(), |p| p.set.base);
         c.tlb_mask = plan.map_or(0, |p| p.set.mask);
         c.tag_bits = plan.map_or(0, |p| p.tag);
@@ -307,7 +307,7 @@ where
             c.event_count = e.event_count;
             let host = super::abi::host_of::<H>(c);
             host.jump_taken(e.note);
-            let (plan, stores) = host.mem_plans();
+            let (plan, stores) = crate::jump::plans(host, ctl.subpages);
             c.tlb_base = plan.map_or(::core::ptr::null(), |p| p.set.base);
             c.tlb_mask = plan.map_or(0, |p| p.set.mask);
             c.tag_bits = plan.map_or(0, |p| p.tag);
@@ -375,6 +375,8 @@ where
 /// not a second code path.
 #[derive(Debug)]
 pub struct Engine {
+    /// Fixed for the lifetime of the buffer, including all linked blocks.
+    subpages: bool,
     buf: CodeBuf,
     arena: Vec<Compiled>,
     /// The temporary frame, shared by every block this engine runs.
@@ -396,7 +398,7 @@ pub struct Engine {
     /// stores in place at an exit. Cleared with the buffer.
     stored: u32,
     /// Whether blocks compiled from now on may go back to their own entry
-    /// without a call ([`compile_linked`]).
+    /// without a call ([`super::compile::compile_linked`]).
     links: bool,
     ticks: u64,
     boundaries: u64,
@@ -418,10 +420,20 @@ impl Engine {
         Engine::with_capacity(DEFAULT_CAPACITY)
     }
 
+    /// Allocate a native engine that probes 1 KiB [`crate::SubpageTlb`]
+    /// entries. Hosts without [`FastMem::subpage_plans`] use callbacks.
+    #[must_use]
+    pub fn with_subpage_capacity(bytes: u64) -> Option<Engine> {
+        let mut engine = Self::with_capacity(bytes)?;
+        engine.subpages = true;
+        Some(engine)
+    }
+
     /// An engine over a buffer of `bytes`.
     #[must_use]
     pub fn with_capacity(bytes: u64) -> Option<Engine> {
         Some(Engine {
+            subpages: false,
             buf: CodeBuf::new(bytes)?,
             arena: Vec::new(),
             temps: Vec::new(),
@@ -572,7 +584,14 @@ impl Engine {
     ///
     /// [`Refusal`], naming the op or the shape that stopped it.
     pub fn compile(&mut self, block: &Block) -> ::core::result::Result<CodeRef, Refusal> {
-        let compiled = match compile_linked(block, self.regs, self.slots, self.exits, self.links) {
+        let compiled = match compile_pages(
+            block,
+            self.regs,
+            self.slots,
+            self.exits,
+            self.links,
+            self.subpages,
+        ) {
             Ok(c) => c,
             Err(e) => {
                 self.stats.refused += 1;
@@ -699,6 +718,7 @@ impl Engine {
         // exit calls the step itself, as it always did.
         let jumping = host.jumps();
         let mut ctl = Ctl {
+            subpages: self.subpages,
             jumps: if jumping {
                 Jumps::new(self.jumps.take(), self.jump_generation, chain.link_budget())
             } else {
@@ -797,7 +817,7 @@ impl Engine {
         // The inlined fast path's parameters, taken once per block. The
         // pointer is valid until the TLB is flushed, and a flush happens at a
         // block boundary (`Tlb::sync`) — never inside one.
-        let (plan, stores) = host.mem_plans();
+        let (plan, stores) = crate::jump::plans(host, self.subpages);
         let mut vt = Vtable::of::<H>();
         if let Some(link) = links {
             vt.link = link;

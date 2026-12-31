@@ -159,7 +159,6 @@ use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::PAGE_MASK;
 use crate::tlb::FastSet;
 use rsemu_core::value::Width;
 use rsemu_ir::{
@@ -496,7 +495,19 @@ pub fn compile_linked(
     exits: Exits,
     links: bool,
 ) -> Result<Compiled, Refusal> {
+    compile_pages(block, regs, slots, exits, links, false)
+}
+
+pub(super) fn compile_pages(
+    block: &Block,
+    regs: Regs,
+    slots: Slots,
+    exits: Exits,
+    links: bool,
+    subpages: bool,
+) -> Result<Compiled, Refusal> {
     let mut compiler = Compiler::new(block, regs, slots)?;
+    compiler.subpages = subpages;
     compiler.exit_policy = exits;
     compiler.links = links;
     compiler.run()
@@ -826,6 +837,7 @@ fn descriptors(block: &Block) -> Box<[MemOp]> {
 }
 
 struct Compiler<'a> {
+    subpages: bool,
     block: &'a Block,
     asm: Asm,
     mems: Box<[MemOp]>,
@@ -951,6 +963,7 @@ impl<'a> Compiler<'a> {
             }
         };
         Ok(Compiler {
+            subpages: false,
             block,
             asm: Asm::new(),
             mems: descriptors(block),
@@ -2235,7 +2248,7 @@ impl<'a> Compiler<'a> {
     /// admitted on write permission.
     fn probe(&mut self, base: u64, mask: u64, tag_bits: u64, bytes: u64) -> Vec<Fixup> {
         let mut slow: Vec<Fixup> = Vec::new();
-        let page_shift = PAGE_MASK.trailing_ones();
+        let page_shift = crate::tlb::page_shift(self.subpages);
         // The set. `CBZ` is a branch on a register with no compare ahead of
         // it, which is the shape of most of this sequence.
         self.load_ctx(C, base);
@@ -2243,7 +2256,7 @@ impl<'a> Compiler<'a> {
         if bytes > 1 {
             // Natural alignment. It is also what makes the page-crossing check
             // unnecessary: an aligned access of at most eight bytes cannot
-            // span two 4 KiB pages.
+            // span two pages even at 1 KiB.
             let low = bytes.trailing_zeros();
             self.asm.ubfx(64, B, A, 0, low);
             slow.push(self.asm.cbz(64, B, false));
@@ -2254,7 +2267,7 @@ impl<'a> Compiler<'a> {
         self.asm.logic(64, Logic::And, B, B, D);
         self.asm.lsl_imm(64, B, B, FastSet::STRIDE.trailing_zeros());
         self.asm.add(64, B, B, C);
-        // tag = (addr & !PAGE_MASK) | context | valid. Two shifts rather than
+        // tag = page base | context | stamp | valid. Two shifts rather than
         // a mask constant: A64 has no arithmetic against a 64-bit immediate,
         // so the alternative is a `MOVN` and an `AND` — the same two
         // instructions plus a register to hold the mask, on a sequence that

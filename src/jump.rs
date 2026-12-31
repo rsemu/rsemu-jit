@@ -231,11 +231,28 @@ impl Jumps {
     }
 }
 
+/// Select only tables that match the code generated for this engine.
+/// Both probes consume the same ABI once the page size is decided.
+#[inline]
+pub(crate) fn plans(
+    host: &mut impl crate::FastMem,
+    subpages: bool,
+) -> (Option<crate::MemPlan>, Option<crate::MemPlan>) {
+    if subpages {
+        let (loads, stores) = host.subpage_plans();
+        (loads.map(|p| p.0), stores.map(|p| p.0))
+    } else {
+        host.mem_plans()
+    }
+}
+
 /// What a chained entry hands its thunks through
 /// `Ctx::chain_ctl`: the dispatcher's [`Chain`](crate::Chain), type-erased
 /// as that field always carried it, and the table beside it.
 #[derive(Debug)]
 pub(crate) struct Ctl {
+    /// Page size baked into every block in the chain.
+    pub(crate) subpages: bool,
     /// The `&mut Chain<'_, F, H>` the run was given.
     pub(crate) chain: *mut ::core::ffi::c_void,
     /// The chain's jump table.

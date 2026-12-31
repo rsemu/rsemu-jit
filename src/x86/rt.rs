@@ -73,7 +73,7 @@ use rsemu_core::error::{BusError, Error, Result};
 use rsemu_ir::{Block, Fault, InsnStart, IrHost, MemOp, Opcode, Outcome, RegSlot, Stretch};
 
 use super::buf::{CodeBuf, DEFAULT_CAPACITY};
-use super::compile::{Compiled, Exits, Refusal, Regs, Slots, compile_ticking};
+use super::compile::{Compiled, Exits, Refusal, Regs, Slots, compile_pages};
 
 /// Why a compiled block stopped, as generated code reports it in `rax`.
 ///
@@ -1293,7 +1293,7 @@ where
         // which are the engine's own statistics and are folded in once when
         // the chain ends.
         let host = host_of::<H>(c);
-        let (plan, stores) = host.mem_plans();
+        let (plan, stores) = crate::jump::plans(host, ctl.subpages);
         c.tlb_base = plan.map_or(::core::ptr::null(), |p| p.set.base);
         c.tlb_mask = plan.map_or(0, |p| p.set.mask);
         c.tag_bits = plan.map_or(0, |p| p.tag);
@@ -1415,7 +1415,7 @@ where
             c.event_count = e.event_count;
             let host = host_of::<H>(c);
             host.jump_taken(e.note);
-            let (plan, stores) = host.mem_plans();
+            let (plan, stores) = crate::jump::plans(host, ctl.subpages);
             c.tlb_base = plan.map_or(::core::ptr::null(), |p| p.set.base);
             c.tlb_mask = plan.map_or(0, |p| p.set.mask);
             c.tag_bits = plan.map_or(0, |p| p.tag);
@@ -1483,6 +1483,8 @@ pub struct EngineStats {
 /// instruction count depend on which engine executed it.
 #[derive(Debug)]
 pub struct Engine {
+    /// Fixed for the lifetime of the buffer, including all linked blocks.
+    subpages: bool,
     buf: CodeBuf,
     arena: Vec<Compiled>,
     /// The temporary frame, shared by every block this engine runs.
@@ -1540,10 +1542,20 @@ impl Engine {
         Engine::with_capacity(DEFAULT_CAPACITY)
     }
 
+    /// Allocate a native engine that probes 1 KiB [`crate::SubpageTlb`]
+    /// entries. Hosts without [`FastMem::subpage_plans`] use callbacks.
+    #[must_use]
+    pub fn with_subpage_capacity(bytes: u64) -> Option<Engine> {
+        let mut engine = Self::with_capacity(bytes)?;
+        engine.subpages = true;
+        Some(engine)
+    }
+
     /// An engine over a buffer of `bytes`.
     #[must_use]
     pub fn with_capacity(bytes: u64) -> Option<Engine> {
         Some(Engine {
+            subpages: false,
             buf: CodeBuf::new(bytes)?,
             arena: Vec::new(),
             temps: Vec::new(),
@@ -1752,7 +1764,7 @@ impl Engine {
             (Some(new), Some(held)) if new != held => None,
             (cells, _) => cells,
         };
-        let compiled = match compile_ticking(
+        let compiled = match compile_pages(
             block,
             self.regs,
             self.slots,
@@ -1760,6 +1772,7 @@ impl Engine {
             self.links,
             self.defer_loads,
             cells,
+            self.subpages,
         ) {
             Ok(c) => c,
             Err(e) => {
@@ -1904,6 +1917,7 @@ impl Engine {
         // exit calls the step itself, as it always did.
         let jumping = host.jumps();
         let mut ctl = Ctl {
+            subpages: self.subpages,
             jumps: if jumping {
                 Jumps::new(self.jumps.take(), self.jump_generation, chain.link_budget())
             } else {
@@ -2036,7 +2050,7 @@ impl Engine {
         // The inlined fast path's parameters, taken once per block. The
         // pointer is valid until the TLB is flushed, and a flush happens at a
         // block boundary (`Tlb::sync`) — never inside one.
-        let (plan, stores) = host.mem_plans();
+        let (plan, stores) = crate::jump::plans(host, self.subpages);
         let mut vt = Vtable::of::<H>();
         if let Some(link) = links {
             vt.link = link;

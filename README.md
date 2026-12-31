@@ -46,6 +46,23 @@ The default features are `jit` and `std`. Select a code generator with
 `jit-x86` (Linux x86-64), `jit-arm64` or `jit-wasm`. The cache and
 dispatcher can also run with the IR interpreter.
 
+## Native memory probes
+
+The default `Tlb` and native `Engine` use 4 KiB pages. A core that
+translates or checks permissions separately for each 1 KiB region can
+use `Tlb::with_subpages(space, entries)`. It returns a `SubpageTlb`.
+Publish its load and store plans from `FastMem::subpage_plans` and
+allocate the native engine with `Engine::with_subpage_capacity(bytes)`.
+The engine uses the same page size for every block in its code buffer.
+A host that omits plans for that size receives ordinary memory callbacks.
+
+Each table still has one set per access direction. Fill a subpage only
+after translation and permission checks for that direction succeed.
+Invalidate it when the corresponding translation is evicted. A subpage
+uses five translation stamp bits, so moving to another window of 32
+generations flushes the table. Report every inlined store through
+`note_fast_store` to preserve dirty tracking and code invalidation.
+
 ## Developing
 
 Clone [rsemu-dev](https://github.com/rsemu/rsemu-dev) and run these commands

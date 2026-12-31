@@ -913,3 +913,193 @@ fn a_page_the_region_only_half_covers_is_not_cached() {
         Err(BusError::Unassigned)
     );
 }
+
+#[test]
+fn subpages_keep_translations_permissions_and_dirty_addresses_separate() {
+    let (space, ram) = space();
+    let mut tlb = Tlb::with_subpages(space, 4);
+    assert_eq!(tlb.page_size(), 1024);
+    let va = 0xffff_ffff_ffff_f000;
+    // Different physical order, including a change of quarter within
+    // the same physical frame. Use every bit of the privilege field.
+    let ctx = Context {
+        level: 7,
+        translating: true,
+    };
+    for (n, physical) in [3, 0, 5, 2].into_iter().enumerate() {
+        let at = va + n as u64 * 1024;
+        let pa = BASE + physical * 1024;
+        ram.write_u8(pa - BASE + 1023, physical as u8).unwrap();
+        tlb.fill(AccessKind::Load, at, pa, ctx);
+        if n % 2 == 0 {
+            tlb.fill(AccessKind::Store, at, pa, ctx);
+        }
+    }
+    for (n, physical) in [3, 0, 5, 2].into_iter().enumerate() {
+        let at = va + n as u64 * 1024 + 1023;
+        assert!(tlb.caches(AccessKind::Load, at, ctx));
+        assert!(!tlb.caches(AccessKind::Load, at, BARE));
+        assert_eq!(tlb.caches(AccessKind::Store, at, ctx), n % 2 == 0);
+        let pa = BASE + physical * 1024 + 1023;
+        assert_eq!(
+            tlb.read(AccessKind::Load, at, pa, Width::U8, ctx, MemAttrs::DEFAULT),
+            Ok(physical)
+        );
+        if n % 2 == 0 {
+            assert_eq!(tlb.note_fast_store(at, 1), Some(pa));
+        }
+    }
+    assert_eq!(tlb.stats().hits, 4);
+    tlb.invalidate_page(va + 2048);
+    for n in 0..4 {
+        assert_eq!(tlb.caches(AccessKind::Load, va + n * 1024, ctx), n != 2);
+    }
+}
+
+#[test]
+fn subpage_stamps_never_alias_the_page_number() {
+    let (space, _) = space();
+    let mut tlb = Tlb::with_subpages(space, 1);
+    let mut epoch = tlb.epoch();
+    for generation in 0..131 {
+        epoch.translation = generation;
+        assert_eq!(tlb.sync(epoch), generation > 0 && generation % 32 == 0);
+        assert!(!tlb.caches(AccessKind::Load, BASE, BARE));
+        tlb.fill(AccessKind::Load, BASE, BASE, BARE);
+        assert!(tlb.caches(AccessKind::Load, BASE, BARE));
+        assert!(!tlb.caches(AccessKind::Load, BASE + 1024, BARE));
+        assert!(!tlb.caches(AccessKind::Load, BASE + 2048, BARE));
+        assert!(tlb.tag_bits(BARE) < 1024);
+    }
+    epoch.topology += 1;
+    assert!(tlb.sync(epoch));
+    assert!(!tlb.caches(AccessKind::Load, BASE, BARE));
+}
+
+#[test]
+fn a_subpage_split_does_not_use_either_cached_translation() {
+    let (space, _) = space();
+    let mut tlb = Tlb::with_subpages(space, 4);
+    for kind in [AccessKind::Load, AccessKind::Store] {
+        tlb.fill(kind, BASE, BASE, BARE);
+        tlb.fill(kind, BASE + 1024, BASE + 1024, BARE);
+    }
+    let at = BASE + 1020;
+    let attrs = MemAttrs::DEFAULT;
+    let _ = tlb.write(at, at, Width::U64, 17, BARE, attrs);
+    let _ = tlb.read(AccessKind::Load, at, at, Width::U64, BARE, attrs);
+    assert_eq!(tlb.stats().hits, 0);
+    assert_eq!(tlb.stats().split, 2);
+}
+
+/// A block uses the last word of each quarter of a single 4 KiB page.
+/// Only even quarters have a load entry and only odd ones a store entry.
+/// All map out of order, so a bad index, tag or addend changes the bytes.
+#[cfg(any(
+    all(feature = "jit-x86", target_os = "linux", target_arch = "x86_64"),
+    all(
+        feature = "jit-arm64",
+        any(target_os = "linux", target_os = "macos"),
+        target_arch = "aarch64"
+    )
+))]
+#[test]
+fn native_subpage_probes_use_only_the_selected_mapping() {
+    use crate::{FastMem, SubpagePlan, host::Engine};
+    use rsemu_ir::{BlockBuilder, Const, InsnStart, IrHost, MemOp, RegSlot, Type};
+    const START: u64 = 0xffff_ffff_ffff_f000;
+    fn physical(addr: u64) -> u64 {
+        BASE + ((addr - START) ^ 0xc00)
+    }
+    struct Host(SubpageTlb);
+    impl FastMem for Host {
+        fn subpage_plans(&mut self) -> (Option<SubpagePlan>, Option<SubpagePlan>) {
+            let (loads, stores) = self.0.subpage_plans(BARE);
+            (Some(loads), Some(stores))
+        }
+        fn note_fast_store(&mut self, addr: u64, bytes: u64) {
+            assert_eq!(self.0.note_fast_store(addr, bytes), Some(physical(addr)));
+        }
+    }
+    impl IrHost for Host {
+        fn read_slot(&mut self, _: RegSlot) -> u128 {
+            unreachable!()
+        }
+        fn write_slot(&mut self, _: RegSlot, _: u128) {
+            unreachable!()
+        }
+        fn charge(&mut self, _: u64) {}
+        fn insn_start(&mut self, _: &InsnStart) {}
+        fn spent(&self) -> bool {
+            false
+        }
+        fn load(&mut self, mem: &MemOp, addr: u64) -> MemResult<u64> {
+            self.0
+                .space()
+                .read(physical(addr), mem.size, MemAttrs::DEFAULT)
+        }
+        fn store(&mut self, mem: &MemOp, addr: u64, value: u64) -> MemResult {
+            self.0
+                .space()
+                .write(physical(addr), mem.size, value, MemAttrs::DEFAULT)
+        }
+    }
+    let mut b = BlockBuilder::new(BASE, 0);
+    b.insn_start(InsnStart {
+        pc: BASE,
+        next_pc: BASE + 4,
+        ticks: 0,
+        live: Vec::new(),
+    });
+    for n in 0..4 {
+        let at = START + n * 1024;
+        let source = b.imm(Type::I64, Const::Int(u128::from(at + 1016)));
+        let destination = b.imm(Type::I64, Const::Int(u128::from(at)));
+        let value = b.load(Type::I64, source, MemOp::load(Width::U64));
+        b.store(Type::I64, destination, value, MemOp::store(Width::U64));
+    }
+    b.insn_start(InsnStart {
+        pc: BASE + 4,
+        next_pc: BASE + 8,
+        ticks: 1,
+        live: Vec::new(),
+    });
+    b.exit_tb();
+    let block = b.finish();
+    for (engine, hits) in [
+        (Engine::with_capacity(1 << 16), 0),
+        (Engine::with_subpage_capacity(1 << 16), 2),
+    ] {
+        let mut engine = engine.expect("native buffer");
+        let code = engine.compile(&block).unwrap();
+        let (space, ram) = space();
+        let mut host = Host(Tlb::with_subpages(space, 4));
+        for n in 0..4 {
+            let at = START + n * 1024;
+            ram.write_at(
+                physical(at) - BASE + 1016,
+                &(0xabcd_ef00_0000_0001 + n).to_le_bytes(),
+            )
+            .unwrap();
+            let kind = if n % 2 == 0 {
+                AccessKind::Load
+            } else {
+                AccessKind::Store
+            };
+            host.0.fill(kind, at, physical(at), BARE);
+        }
+        engine
+            .run(&block, code, &mut host)
+            .expect("live")
+            .expect("ok");
+        assert_eq!(engine.stats().fast_loads, hits);
+        assert_eq!(engine.stats().fast_stores, hits);
+        for n in 0..4 {
+            let pa = physical(START + n * 1024);
+            assert_eq!(
+                host.0.space().read(pa, Width::U64, MemAttrs::DEFAULT),
+                Ok(0xabcd_ef00_0000_0001 + n)
+            );
+        }
+    }
+}

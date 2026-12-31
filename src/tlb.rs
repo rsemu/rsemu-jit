@@ -80,14 +80,9 @@ use rsemu_core::space::{
 use rsemu_core::value::{Endian, Width};
 use rsemu_ir::AccessKind;
 
-/// The translation granule this TLB indexes by, in bytes.
-///
-/// 4 KiB: the smallest page every scheme any of our guests implements has
-/// (Sv32 and Sv39 both, x86's non-PSE tables, ARM's small pages). A guest with
-/// a larger page simply fills several entries, which costs entries and never
-/// correctness; a guest with a *smaller* one would make an entry describe
-/// memory it does not own, so the number is checked rather than assumed by
-/// every frontend that fills this.
+/// The default translation granule in bytes. A larger guest page
+/// can populate several entries. Cores with independently translated
+/// 1 KiB regions can use [`SubpageTlb`] to keep each permission separate.
 pub const PAGE_SIZE: u64 = 4096;
 
 /// The mask selecting the offset within a [`PAGE_SIZE`] page.
@@ -120,13 +115,19 @@ pub struct Epoch {
 /// Seven, which is what is left of a 4 KiB page's twelve offset bits once
 /// [`Context`] and the valid bit have taken five. See [`Tlb::sync`] for why a
 /// *stamp* rather than a flush, and why seven bits are enough to be exact.
-pub const STAMP_BITS: u32 = 7;
+pub const STAMP_BITS: u32 = PAGE_MASK.trailing_ones() - STAMP_SHIFT;
 
 /// Where the stamp sits in a tag: above [`Context`], below the page number.
 const STAMP_SHIFT: u32 = 5;
 
-/// The stamp, masked to the bits it is allowed.
-const STAMP_MASK: u64 = (1 << STAMP_BITS) - 1;
+/// Both backends and the Rust probe must use the same index and tag.
+pub(crate) const fn page_shift(subpages: bool) -> u32 {
+    if subpages {
+        10
+    } else {
+        PAGE_MASK.trailing_ones()
+    }
+}
 
 /// The part of a CPU's world that changes too often to flush on.
 ///
@@ -192,7 +193,7 @@ impl Context {
 struct Entry {
     /// `page | context | VALID`, or [`Entry::EMPTY`].
     ///
-    /// The page's low twelve bits are zero by construction, so the context
+    /// The page's low ten or twelve bits are zero by construction, so the context
     /// rides in them and one `u64` compare decides the whole tag. No hashing,
     /// so two different worlds cannot alias into one hit.
     tag: u64,
@@ -275,19 +276,25 @@ pub struct TlbStats {
     pub flushes: u64,
 }
 
+/// A software TLB for independently translated 1 KiB subpages.
+/// This uses five stamp bits and flushes every 32 generations. To use
+/// these entries from native code implement [`crate::FastMem::subpage_plans`]
+/// and construct the engine with `Engine::with_subpage_capacity`.
+pub type SubpageTlb = Tlb<true>;
+
 /// A per-CPU software TLB in front of one address space.
 ///
 /// Not `Clone` and not shared: `ROADMAP.md` §9.1 says per-CPU, and a shared
 /// one would need a lock on the path whose entire purpose is not having one.
 #[derive(Debug)]
-pub struct Tlb {
+pub struct Tlb<const SUBPAGES: bool = false> {
     space: Arc<AddressSpace>,
     /// One set per [`AccessKind`], indexed by `AccessKind` in declaration
     /// order. Split so a store stream cannot evict the loads it is
     /// interleaved with, and so the store set is the only one a
     /// self-modifying-code check has to consult.
     sets: [Box<[Entry]>; 3],
-    /// `entries - 1`; the index is `(addr >> 12) & mask`.
+    /// `entries - 1`; the index is `(addr >> Self::SHIFT) & mask`.
     mask: u64,
     /// The stores entries point into, so an entry costs a `u32` rather than an
     /// `Arc` clone and a drop on every fill.
@@ -320,8 +327,8 @@ const MAX_STORES: usize = 64;
 impl Tlb {
     /// A TLB with [`DEFAULT_ENTRIES`] entries per access type.
     #[must_use]
-    pub fn new(space: Arc<AddressSpace>) -> Tlb {
-        Tlb::with_entries(space, DEFAULT_ENTRIES)
+    pub fn new(space: Arc<AddressSpace>) -> Self {
+        Self::with_entries(space, DEFAULT_ENTRIES)
     }
 
     /// A TLB with `entries` entries per access type.
@@ -329,14 +336,86 @@ impl Tlb {
     /// `entries` is rounded up to a power of two and to at least one, because
     /// the index is a mask and a mask is the whole point.
     #[must_use]
-    pub fn with_entries(space: Arc<AddressSpace>, entries: u64) -> Tlb {
+    pub fn with_entries(space: Arc<AddressSpace>, entries: u64) -> Self {
+        Self::allocate(space, entries)
+    }
+
+    /// A [`SubpageTlb`] with `entries` independent 1 KiB pages per
+    /// access type. The rounding rule is the same as [`Tlb::with_entries`].
+    #[must_use]
+    pub fn with_subpages(space: Arc<AddressSpace>, entries: u64) -> SubpageTlb {
+        SubpageTlb::allocate(space, entries)
+    }
+
+    /// This set and this world, in the shape [`FastMem`] publishes.
+    ///
+    /// [`FastMem`]: crate::FastMem
+    #[inline]
+    #[must_use]
+    pub fn plan(&self, kind: AccessKind, ctx: Context) -> super::MemPlan {
+        super::MemPlan {
+            set: self.fast_set(kind),
+            tag: self.tag_bits(ctx),
+        }
+    }
+
+    /// [`Tlb::plan`] for the load set and for the store set, in that order.
+    ///
+    /// One context and one stamp, so one tag: the two plans differ only in
+    /// which set they name.
+    #[inline]
+    #[must_use]
+    pub fn plans(&self, ctx: Context) -> (super::MemPlan, super::MemPlan) {
+        let tag = self.tag_bits(ctx);
+        (
+            super::MemPlan {
+                set: self.fast_set(AccessKind::Load),
+                tag,
+            },
+            super::MemPlan {
+                set: self.fast_set(AccessKind::Store),
+                tag,
+            },
+        )
+    }
+}
+
+impl SubpageTlb {
+    /// Load and store plans for [`crate::FastMem::subpage_plans`].
+    #[inline]
+    #[must_use]
+    pub fn subpage_plans(&self, ctx: Context) -> (crate::SubpagePlan, crate::SubpagePlan) {
+        let tag = self.tag_bits(ctx);
+        let plan = |kind| {
+            crate::SubpagePlan(crate::MemPlan {
+                set: self.fast_set(kind),
+                tag,
+            })
+        };
+        (plan(AccessKind::Load), plan(AccessKind::Store))
+    }
+}
+
+impl<const SUBPAGES: bool> Tlb<SUBPAGES> {
+    const SHIFT: u32 = page_shift(SUBPAGES);
+    const SIZE: u64 = 1 << Self::SHIFT;
+    const MASK: u64 = Self::SIZE - 1;
+    const STAMP: u32 = Self::SHIFT - STAMP_SHIFT;
+
+    /// Bytes of guest memory covered by each entry.
+    #[must_use]
+    pub const fn page_size(&self) -> u64 {
+        Self::SIZE
+    }
+
+    fn allocate(space: Arc<AddressSpace>, entries: u64) -> Self {
         let entries = entries.max(1).next_power_of_two();
         let n = usize::try_from(entries).unwrap_or(usize::MAX);
         let epoch = Epoch {
             topology: space.generation(),
             translation: 0,
         };
-        Tlb {
+        Self {
             space,
             sets: [
                 vec![Entry::empty(); n].into_boxed_slice(),
@@ -389,14 +468,11 @@ impl Tlb {
     /// millisecond, and a memset of every entry that often costs more than the
     /// table saves.
     ///
-    /// So the counter is **stamped into the tag** instead, in [`STAMP_BITS`] of
-    /// the twelve a page offset leaves free — the same trick the hart's own TLB
-    /// plays with its generation, and the same one [`Context`] already plays
-    /// with privilege. A bump changes every live entry's tag and invalidates
-    /// the lot without touching them.
-    ///
-    /// Seven bits wrap, so the flush is not gone, only amortized: it happens
-    /// when `translation >> STAMP_BITS` changes, which bounds a stamp's reuse.
+    /// The counter is stamped into the low bits of the tag beside the
+    /// privilege. A bump invalidates every entry without touching the sets.
+    /// A 4 KiB page leaves seven stamp bits ([`STAMP_BITS`]), a 1 KiB
+    /// subpage leaves five. A flush is required whenever the high part of
+    /// the generation changes, even if the counter jumped by a whole window.
     /// Every generation inside one such window has a distinct stamp, and
     /// leaving the window empties the table, so no entry filled under one
     /// generation can ever be hit under another. That is the whole soundness
@@ -436,7 +512,7 @@ impl Tlb {
     /// block boundary is the opposite of the point.
     fn resync(&mut self, epoch: Epoch) -> bool {
         let stale = self.epoch.topology != epoch.topology
-            || (self.epoch.translation >> STAMP_BITS) != (epoch.translation >> STAMP_BITS);
+            || (self.epoch.translation >> Self::STAMP) != (epoch.translation >> Self::STAMP);
         self.epoch = epoch;
         if stale {
             self.flush();
@@ -503,7 +579,7 @@ impl Tlb {
         if matches!(kind, AccessKind::Store) {
             return self.space.read(phys, width, attrs);
         }
-        if !within_page(addr, width) {
+        if !Self::within_page(addr, width) {
             self.stats.split += 1;
             return self.space.read(phys, width, attrs);
         }
@@ -563,7 +639,7 @@ impl Tlb {
         ctx: Context,
         attrs: MemAttrs,
     ) -> MemResult {
-        if !within_page(addr, width) {
+        if !Self::within_page(addr, width) {
             self.stats.split += 1;
             return self.space.write(phys, width, value, attrs);
         }
@@ -640,7 +716,7 @@ impl Tlb {
         if matches!(kind, AccessKind::Store) {
             // Written under the same tag as the entry, so it is exactly as
             // valid as the entry is and needs no invalidation of its own.
-            self.phys[index] = phys & !PAGE_MASK;
+            self.phys[index] = phys & !Self::MASK;
         }
         self.sets[set_of(kind)][index] = Entry { tag, ..entry };
     }
@@ -665,7 +741,7 @@ impl Tlb {
             return false;
         }
         if matches!(kind, AccessKind::Store) {
-            self.phys[index] = phys & !PAGE_MASK;
+            self.phys[index] = phys & !Self::MASK;
         }
         self.sets[set_of(kind)][index] = Entry { tag, ..entry };
         true
@@ -682,14 +758,14 @@ impl Tlb {
         let Some(index) = self.intern(&store) else {
             return slow;
         };
-        let addend = offset.wrapping_sub(addr & !PAGE_MASK);
+        let addend = offset.wrapping_sub(addr & !Self::MASK);
         // The host address, for a backend that inlines the fast path. Only for
         // a whole little-endian page: a big-endian region needs the byte swap
         // the safe path applies, and a page that runs off the end of its store
         // would hand generated code an address the bounds check no longer
         // covers.
-        let host = match store.host_ptr(offset, PAGE_SIZE) {
-            Some(p) if endian == Endian::Little => (p as u64).wrapping_sub(addr & !PAGE_MASK),
+        let host = match store.host_ptr(offset, Self::SIZE) {
+            Some(p) if endian == Endian::Little => (p as u64).wrapping_sub(addr & !Self::MASK),
             _ => 0,
         };
         Entry {
@@ -722,10 +798,10 @@ impl Tlb {
         addr: u64,
         phys: u64,
     ) -> Option<(Arc<RamStore>, u64, Endian)> {
-        if addr & PAGE_MASK != phys & PAGE_MASK {
+        if addr & Self::MASK != phys & Self::MASK {
             return None;
         }
-        let page = phys & !PAGE_MASK;
+        let page = phys & !Self::MASK;
         let need = match kind {
             // `FlatLeaf::read` checks EXEC rather than READ for a read the
             // master marked as a fetch, and this path exists to agree with it:
@@ -737,16 +813,22 @@ impl Tlb {
         };
         let view = self.space.try_view()?;
         let index = view.locate(page)?;
-        if let Some(found) = direct_ram(&view, index, page, need) {
+        if let Some(found) = direct_ram(&view, index, page, Self::SIZE, need) {
             return Some(found);
         }
         // Not plain RAM here; the memory behind a filter, perhaps.
-        let through = view.through_passage(index, page, PAGE_SIZE, need)?;
+        let through = view.through_passage(index, page, Self::SIZE, need)?;
         if through.generation != self.epoch.topology {
             return None;
         }
         let down = through.down.try_view()?;
-        let (store, offset, _) = direct_ram(&down, down.locate(through.addr)?, through.addr, need)?;
+        let (store, offset, _) = direct_ram(
+            &down,
+            down.locate(through.addr)?,
+            through.addr,
+            Self::SIZE,
+            need,
+        )?;
         Some((store, offset, through.endian))
     }
 
@@ -760,6 +842,11 @@ impl Tlb {
         }
         self.stores.push(Arc::clone(store));
         u32::try_from(self.stores.len() - 1).ok()
+    }
+
+    #[inline]
+    const fn within_page(addr: u64, width: Width) -> bool {
+        (addr & Self::MASK) + width.bytes() <= Self::SIZE
     }
 
     /// The raw parts of one access type's set, for a host code generator.
@@ -790,14 +877,14 @@ impl Tlb {
     /// [`Tlb::sync`] adopted.
     ///
     /// A backend loads this from its runtime context once per block and ORs it
-    /// into `addr & !PAGE_MASK`. The stamp is *not* a compile-time constant —
+    /// into the page base. The stamp is *not* a compile-time constant —
     /// it moves every time the guest fences its own translations, and a block
     /// outlives many of those — so a backend that baked it into an immediate
     /// would serve a stale page after the first `SRET`.
     #[inline]
     #[must_use]
     pub const fn tag_bits(&self, ctx: Context) -> u64 {
-        ctx.tag_bits() | ((self.epoch.translation & STAMP_MASK) << STAMP_SHIFT)
+        ctx.tag_bits() | ((self.epoch.translation & ((1 << Self::STAMP) - 1)) << STAMP_SHIFT)
     }
 
     /// Pay what a store served out of this table's *host address* still owes,
@@ -843,39 +930,7 @@ impl Tlb {
         // framebuffer redraw rows nothing touched, and the granularity is the
         // store's to choose.
         self.stores[store].mark_dirty(offset, bytes);
-        Some(self.phys[index] | (addr & PAGE_MASK))
-    }
-
-    /// This set and this world, in the shape [`FastMem`] publishes.
-    ///
-    /// [`FastMem`]: crate::FastMem
-    #[inline]
-    #[must_use]
-    pub fn plan(&self, kind: AccessKind, ctx: Context) -> super::MemPlan {
-        super::MemPlan {
-            set: self.fast_set(kind),
-            tag: self.tag_bits(ctx),
-        }
-    }
-
-    /// [`Tlb::plan`] for the load set and for the store set, in that order.
-    ///
-    /// One context and one stamp, so one tag: the two plans differ only in
-    /// which set they name.
-    #[inline]
-    #[must_use]
-    pub fn plans(&self, ctx: Context) -> (super::MemPlan, super::MemPlan) {
-        let tag = self.tag_bits(ctx);
-        (
-            super::MemPlan {
-                set: self.fast_set(AccessKind::Load),
-                tag,
-            },
-            super::MemPlan {
-                set: self.fast_set(AccessKind::Store),
-                tag,
-            },
-        )
+        Some(self.phys[index] | (addr & Self::MASK))
     }
 
     /// How many entries each set holds.
@@ -925,7 +980,7 @@ impl Tlb {
     /// The tag for a page under a context, in this table's current epoch.
     #[inline]
     const fn tag(&self, addr: u64, ctx: Context) -> u64 {
-        (addr & !PAGE_MASK) | self.tag_bits(ctx)
+        (addr & !Self::MASK) | self.tag_bits(ctx)
     }
 
     /// Look one page up. Mask, compare, add — and nothing else.
@@ -948,7 +1003,7 @@ impl Tlb {
     #[inline]
     fn index(&self, addr: u64) -> usize {
         // `mask` is bounded by the allocation, so this always fits.
-        ((addr >> 12) & self.mask) as usize
+        ((addr >> Self::SHIFT) & self.mask) as usize
     }
 }
 
@@ -967,7 +1022,8 @@ impl Tlb {
 pub struct FastSet {
     /// The first entry.
     pub base: *const u8,
-    /// `entries - 1`. The index is `(addr >> 12) & mask`.
+    /// `entries - 1`. The index is `(addr >> page_bits) & mask`, with
+    /// 12 bits for [`Tlb`] and 10 bits for [`SubpageTlb`].
     pub mask: u64,
 }
 
@@ -1003,10 +1059,11 @@ fn direct_ram(
     view: &SpaceView<'_>,
     index: usize,
     page: u64,
+    size: u64,
     need: Perms,
 ) -> Option<(Arc<RamStore>, u64, Endian)> {
     let entry = view.flat_view().entry(index)?;
-    if entry.start() > page || entry.end() < page.checked_add(PAGE_SIZE)? {
+    if entry.start() > page || entry.end() < page.checked_add(size)? {
         return None;
     }
     if !entry.is_direct_ram() {
@@ -1037,12 +1094,6 @@ const fn set_of(kind: AccessKind) -> usize {
         AccessKind::Load => 1,
         AccessKind::Store => 2,
     }
-}
-
-/// Whether a `width`-byte access at `addr` stays inside one page.
-#[inline]
-const fn within_page(addr: u64, width: Width) -> bool {
-    (addr & PAGE_MASK) + width.bytes() <= PAGE_SIZE
 }
 
 /// The run of guest-physical addresses around `phys` over which the bus would

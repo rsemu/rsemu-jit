@@ -62,6 +62,22 @@
 
 use crate::tlb::FastSet;
 
+/// A plan for [`crate::SubpageTlb`]. The separate type keeps a
+/// 1 KiB table out of a probe compiled for 4 KiB pages.
+#[derive(Debug, Clone, Copy)]
+pub struct SubpagePlan(pub(crate) MemPlan);
+
+impl SubpagePlan {
+    /// An absent table. Native probes take the callback for every address.
+    pub const EMPTY: Self = Self(MemPlan {
+        set: FastSet {
+            base: ::core::ptr::null(),
+            mask: 0,
+        },
+        tag: 0,
+    });
+}
+
 /// The parts of a host's memory path a backend may inline, for one access
 /// type.
 ///
@@ -245,6 +261,15 @@ pub trait FastMem {
     #[inline]
     fn mem_plans(&mut self) -> (Option<MemPlan>, Option<MemPlan>) {
         (self.load_plan(), self.store_plan())
+    }
+
+    /// Plans for native engines compiled to probe 1 KiB pages.
+    ///
+    /// The same contract as [`FastMem::mem_plans`] applies at subpage
+    /// granularity. An engine asks only for the size it was built for.
+    /// A host that does not publish that size uses callbacks throughout.
+    fn subpage_plans(&mut self) -> (Option<SubpagePlan>, Option<SubpagePlan>) {
+        (None, None)
     }
 
     /// Where this host keeps its guest state slots, if a backend may read one

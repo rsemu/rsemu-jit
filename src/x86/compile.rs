@@ -375,7 +375,6 @@ use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::PAGE_MASK;
 use crate::TickCells;
 use crate::tlb::FastSet;
 use rsemu_core::value::Width;
@@ -838,7 +837,22 @@ pub fn compile_ticking(
     defer: bool,
     ticks: Option<TickCells>,
 ) -> Result<Compiled, Refusal> {
+    compile_pages(block, regs, slots, exits, links, defer, ticks, false)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn compile_pages(
+    block: &Block,
+    regs: Regs,
+    slots: Slots,
+    exits: Exits,
+    links: bool,
+    defer: bool,
+    ticks: Option<TickCells>,
+    subpages: bool,
+) -> Result<Compiled, Refusal> {
     let mut compiler = Compiler::new(block, regs, slots, defer)?;
+    compiler.subpages = subpages;
     compiler.exit_policy = exits;
     compiler.links = links;
     compiler.ticks = ticks;
@@ -1358,6 +1372,7 @@ const fn simm32(value: u64) -> Option<i32> {
 }
 
 struct Compiler<'a> {
+    subpages: bool,
     block: &'a Block,
     asm: Asm,
     mems: Box<[MemOp]>,
@@ -1578,6 +1593,7 @@ impl<'a> Compiler<'a> {
             }
         };
         Ok(Compiler {
+            subpages: false,
             block,
             asm: Asm::new(),
             mems: descriptors(block),
@@ -3293,26 +3309,25 @@ impl<'a> Compiler<'a> {
         if bytes > 1 {
             // Natural alignment. It is also what makes the page-crossing check
             // unnecessary: an aligned access of at most eight bytes cannot
-            // span two 4 KiB pages.
+            // span two pages even at 1 KiB.
             self.asm
                 .test_ri32(Reg::Rax, i32::try_from(bytes - 1).unwrap_or(7));
             slow.push(self.asm.jcc(Cc::Ne));
         }
-        // index = (addr >> 12) & mask, scaled by the entry stride
+        // The engine fixes the page size for the entire code buffer.
+        let shift = crate::tlb::page_shift(self.subpages);
         self.asm.mov_rr(Reg::Rcx, Reg::Rax);
-        self.asm.shift_ri(Shift::Shr, Reg::Rcx, 12);
+        self.asm.shift_ri(Shift::Shr, Reg::Rcx, shift as u8);
         self.asm.alu_rm(Alu::And, Reg::Rcx, Reg::Rbx, mask);
         self.asm
             .shift_ri(Shift::Shl, Reg::Rcx, FastSet::STRIDE.trailing_zeros() as u8);
         self.asm.alu_rr(Alu::Add, Reg::Rcx, Reg::Rsi);
-        // tag = (addr & !PAGE_MASK) | context | valid
+        // tag = page base | context | stamp | valid
         self.asm.mov_rr(Reg::Rdx, Reg::Rax);
         // AND r64, imm32 sign-extends the immediate, keeping all the
         // high guest address bits in the tag. Neither mask needs a
         // scratch register, and the runtime tag is a memory operand.
-        const PAGE_BASE: i32 = !PAGE_MASK as i32;
-        const { assert!(PAGE_BASE as u64 == !PAGE_MASK) };
-        self.asm.alu_ri(Alu::And, Reg::Rdx, PAGE_BASE);
+        self.asm.alu_ri(Alu::And, Reg::Rdx, -1i32 << shift);
         self.asm.alu_rm(Alu::Or, Reg::Rdx, Reg::Rbx, tag_bits);
         let tag = i32::try_from(FastSet::TAG).unwrap_or(0);
         self.asm.alu_rm(Alu::Cmp, Reg::Rdx, Reg::Rcx, tag);
